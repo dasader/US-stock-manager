@@ -164,8 +164,8 @@ async def get_dashboard_summary(
     total_withdrawals_usd = sum(crud.native_to_usd(t.amount_usd, account_cur.get(t.account_id, 'USD'), fx_rate) for t in withdrawals)
     net_investment_usd = total_deposits_usd - total_withdrawals_usd  # 순투자금액
     
-    # 배당금 요약
-    dividend_summary = crud.get_dividend_summary(db, None)
+    # 배당금 요약 — KRW 계정 배당은 fx_rate로 USD 환산
+    dividend_summary = crud.get_dividend_summary(db, None, fx_rate_krw=fx_rate)
     total_dividends_usd = dividend_summary['total_dividends_usd']
     
     # 전일 대비 변화량 계산
@@ -384,8 +384,8 @@ async def _get_account_summary(db: Session, account_id: int, fx_rate: float, fx_
     total_withdrawals_usd = sum(crud.native_to_usd(t.amount_usd, account_base_currency, fx_rate) for t in withdrawals)
     net_investment_usd = total_deposits_usd - total_withdrawals_usd  # 순투자금액
 
-    # 배당금 요약
-    dividend_summary = crud.get_dividend_summary(db, account_id)
+    # 배당금 요약 — KRW 계정 배당은 fx_rate로 USD 환산
+    dividend_summary = crud.get_dividend_summary(db, account_id, fx_rate_krw=fx_rate)
     total_dividends_usd = dividend_summary['total_dividends_usd']
     
     # 전일 대비 변화량 계산

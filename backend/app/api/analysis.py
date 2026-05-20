@@ -69,7 +69,7 @@ async def analyze_portfolio(
     dividend_data_by_ticker = {}
     if position_tickers:
         # account_id와 year로 필터링하여 배당 데이터 조회
-        dividends_by_ticker = crud.get_dividends_by_ticker(db, account_id=account_id, year=current_year)
+        dividends_by_ticker = crud.get_dividends_by_ticker(db, account_id=account_id, year=current_year, fx_rate_krw=fx_rate)
         logger.info(f"[ANALYSIS] 배당 데이터 조회: account_id={account_id}, year={current_year}, found={len(dividends_by_ticker)} items, position_tickers={len(position_tickers)}")
         
         # 딕셔너리로 변환 (빠른 조회를 위해)

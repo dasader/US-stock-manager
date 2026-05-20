@@ -68,11 +68,11 @@ async def get_dividend_summary(
     db: Session = Depends(get_db)
 ):
     """배당금 요약 조회"""
-    summary_data = crud.get_dividend_summary(db, account_id, year)
-
-    # 환율 조회
+    # 환율 조회 (요약을 USD 정규화하는 데 필요)
     fx_data = await fx_service.get_rate("USD", "KRW")
     fx_rate = fx_data['rate'] if fx_data else 1350.0
+
+    summary_data = crud.get_dividend_summary(db, account_id, year, fx_rate)
 
     return schemas.DividendSummary(
         total_dividends_usd=summary_data['total_dividends_usd'],
@@ -83,13 +83,15 @@ async def get_dividend_summary(
 
 
 @router.get("/by-ticker/", response_model=List[schemas.DividendByTicker])
-def get_dividends_by_ticker(
+async def get_dividends_by_ticker(
     account_id: Optional[int] = Query(None),
     year: Optional[int] = Query(None),
     db: Session = Depends(get_db)
 ):
-    """티커별 배당금 집계"""
-    results = crud.get_dividends_by_ticker(db, account_id, year)
+    """티커별 배당금 집계 — USD 환산 기준"""
+    fx_data = await fx_service.get_rate("USD", "KRW")
+    fx_rate = fx_data['rate'] if fx_data else 1350.0
+    results = crud.get_dividends_by_ticker(db, account_id, year, fx_rate)
     return [schemas.DividendByTicker(**r) for r in results]
 
 

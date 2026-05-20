@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatCurrency } from '@/lib/utils';
+import { DisplayCurrencyToggle } from '@/components/dashboard/DisplayCurrencyToggle';
 import { useToast } from '@/hooks/useToast';
 import { useChartTheme } from '@/hooks/useChartTheme';
 import {
@@ -98,7 +99,7 @@ export default function CashFlow({ accountId }: CashFlowProps) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const chartTheme = useChartTheme();
-  const { toDisplay, displayCurrency } = useCurrencyConversion();
+  const { toDisplay, displayCurrency, setDisplayCurrency } = useCurrencyConversion();
   const accountCurrencyMap = useAccountCurrencyMap();
 
   // --- State ---
@@ -312,11 +313,24 @@ export default function CashFlow({ accountId }: CashFlowProps) {
   }, [cashTransactions, dividends, displayCurrency, toDisplay, accountCurrencyMap]);
 
   // --- KPI values ---
-  const totalCash = cashSummary?.total_cash_usd ?? 0;
+  // 백엔드는 현금 잔고/입출금/배당을 USD 정규화 값으로 반환 (현금 잔고는 KRW도 함께 제공).
+  // 표시는 전역 displayCurrency 토글을 따른다.
+  const totalCashUsd = cashSummary?.total_cash_usd ?? 0;
   const totalCashKrw = cashSummary?.total_cash_krw ?? 0;
-  const totalDividends = dividendSummary?.total_dividends_usd ?? 0;
-  const netCashFlow =
-    (cashSummary?.total_deposits_usd ?? 0) - (cashSummary?.total_withdrawals_usd ?? 0);
+  const totalDepositsUsd = cashSummary?.total_deposits_usd ?? 0;
+  const totalWithdrawalsUsd = cashSummary?.total_withdrawals_usd ?? 0;
+  const totalDividendsUsd = dividendSummary?.total_dividends_usd ?? 0;
+  const netCashFlowUsd = totalDepositsUsd - totalWithdrawalsUsd;
+
+  const subCurrency: Currency = displayCurrency === 'KRW' ? 'USD' : 'KRW';
+  // 현금 잔고는 백엔드가 양 통화를 모두 주므로 정확한 값을 그대로 사용
+  const cashBalanceDisplay = displayCurrency === 'KRW' ? totalCashKrw : totalCashUsd;
+  const cashBalanceSub = displayCurrency === 'KRW' ? totalCashUsd : totalCashKrw;
+  // 나머지는 USD 기준값을 표시 통화로 환산
+  const totalDividendsDisplay = toDisplay(totalDividendsUsd, 'USD');
+  const netCashFlowDisplay = toDisplay(netCashFlowUsd, 'USD');
+  const totalDepositsDisplay = toDisplay(totalDepositsUsd, 'USD');
+  const totalWithdrawalsDisplay = toDisplay(totalWithdrawalsUsd, 'USD');
 
   // --- Mutations ---
   const invalidateAll = () => {
@@ -485,13 +499,22 @@ export default function CashFlow({ accountId }: CashFlowProps) {
     return 'border-l-loss';
   };
 
+  // 주당 배당금: native 금액을 표시 통화로 환산 (USD는 소수 4자리 정밀도 유지)
+  const formatPerShare = (nativeAmount: number, sourceCur: Currency): string => {
+    const v = toDisplay(nativeAmount, sourceCur);
+    return displayCurrency === 'USD'
+      ? `$${v.toFixed(4)}`
+      : `₩${Math.round(v).toLocaleString('ko-KR')}`;
+  };
+
   // --- Render ---
   return (
     <div className="space-y-6">
       {/* ===== Header ===== */}
       <div className="flex items-center justify-between flex-wrap gap-3 animate-slide-up">
         <h2 className="text-xl font-bold tracking-tight">자금 흐름</h2>
-        <div className="flex gap-2">
+        <div className="flex gap-2 items-center">
+          <DisplayCurrencyToggle value={displayCurrency} onChange={setDisplayCurrency} />
           <Button
             size="sm"
             variant={showCashForm ? 'default' : 'outline'}
@@ -518,9 +541,9 @@ export default function CashFlow({ accountId }: CashFlowProps) {
             <span className="text-xs font-medium text-muted-foreground">현금 잔고</span>
             <Wallet className="h-4 w-4 text-primary" />
           </div>
-          <div className="text-2xl font-bold font-numeric">{formatCurrency(totalCash, 'USD')}</div>
+          <div className="text-2xl font-bold font-numeric">{formatCurrency(cashBalanceDisplay, displayCurrency)}</div>
           <div className="text-xs text-muted-foreground mt-1 font-numeric">
-            {formatCurrency(totalCashKrw, 'KRW')}
+            {formatCurrency(cashBalanceSub, subCurrency)}
           </div>
         </GlassCard>
 
@@ -530,7 +553,7 @@ export default function CashFlow({ accountId }: CashFlowProps) {
             <TrendingUp className="h-4 w-4 text-primary" />
           </div>
           <div className="text-2xl font-bold font-numeric text-primary">
-            {formatCurrency(totalDividends, 'USD')}
+            {formatCurrency(totalDividendsDisplay, displayCurrency)}
           </div>
           <div className="text-xs text-muted-foreground mt-1">
             {dividendSummary ? `${dividendSummary.dividend_count}회 / ${dividendSummary.tickers_with_dividends}종목` : '-'}
@@ -542,11 +565,11 @@ export default function CashFlow({ accountId }: CashFlowProps) {
             <span className="text-xs font-medium text-muted-foreground">순 입출금</span>
             <ArrowRightLeft className="h-4 w-4 text-muted-foreground" />
           </div>
-          <div className={`text-2xl font-bold font-numeric ${netCashFlow >= 0 ? 'text-profit' : 'text-loss'}`}>
-            {netCashFlow >= 0 ? '+' : ''}{formatCurrency(netCashFlow, 'USD')}
+          <div className={`text-2xl font-bold font-numeric ${netCashFlowUsd >= 0 ? 'text-profit' : 'text-loss'}`}>
+            {netCashFlowUsd >= 0 ? '+' : ''}{formatCurrency(netCashFlowDisplay, displayCurrency)}
           </div>
           <div className="text-xs text-muted-foreground mt-1 font-numeric">
-            입금 {formatCurrency(cashSummary?.total_deposits_usd ?? 0, 'USD')} / 출금 {formatCurrency(cashSummary?.total_withdrawals_usd ?? 0, 'USD')}
+            입금 {formatCurrency(totalDepositsDisplay, displayCurrency)} / 출금 {formatCurrency(totalWithdrawalsDisplay, displayCurrency)}
           </div>
         </GlassCard>
       </div>
@@ -822,6 +845,7 @@ export default function CashFlow({ accountId }: CashFlowProps) {
                     {group.items.map((item) => {
                       const badge = typeBadge(item.type);
                       const positive = isPositiveFlow(item.type);
+                      const itemCur = getAccountCurrency(item.account_id);
                       return (
                         <div
                           key={item.id}
@@ -850,16 +874,16 @@ export default function CashFlow({ accountId }: CashFlowProps) {
                             </div>
                             {item.sourceType === 'dividend' && item.amountPerShare && (
                               <div className="text-[10px] text-muted-foreground mt-0.5">
-                                ${item.amountPerShare.toFixed(4)}/주
+                                {formatPerShare(item.amountPerShare, itemCur)}/주
                                 {item.sharesHeld ? ` x ${Math.round(item.sharesHeld)}주` : ''}
-                                {item.taxWithheld ? ` (세금 -$${item.taxWithheld.toFixed(2)})` : ''}
+                                {item.taxWithheld ? ` (세금 -${formatCurrency(toDisplay(item.taxWithheld, itemCur), displayCurrency)})` : ''}
                               </div>
                             )}
                           </div>
 
                           {/* Amount */}
                           <span className={`text-sm font-semibold font-numeric shrink-0 ${positive ? 'text-profit' : 'text-loss'}`}>
-                            {positive ? '+' : '-'}{formatCurrency(item.amount_usd, getAccountCurrency(item.account_id))}
+                            {positive ? '+' : '-'}{formatCurrency(toDisplay(item.amount_usd, itemCur), displayCurrency)}
                           </span>
 
                           {/* Delete */}

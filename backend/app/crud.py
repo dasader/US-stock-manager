@@ -588,61 +588,99 @@ def delete_dividend(db: Session, dividend_id: int) -> bool:
     return True
 
 
-def get_dividend_summary(db: Session, account_id: Optional[int] = None, year: Optional[int] = None) -> dict:
-    """배당금 요약 조회"""
-    query = db.query(
-        func.sum(models.Dividend.amount_usd).label('total'),
-        func.count(models.Dividend.id).label('count'),
-        func.count(func.distinct(models.Dividend.ticker)).label('tickers_count')
-    )
-
+def _filter_dividends(query, account_id: Optional[int], year: Optional[int]):
+    """배당 쿼리에 계정/연도 필터를 적용한다."""
     if account_id is not None:
         query = query.filter(models.Dividend.account_id == account_id)
-
     if year is not None:
         query = query.filter(func.extract('year', models.Dividend.dividend_date) == year)
+    return query
 
-    result = query.first()
+
+def get_dividend_summary(
+    db: Session,
+    account_id: Optional[int] = None,
+    year: Optional[int] = None,
+    fx_rate_krw: float = 1350.0,
+) -> dict:
+    """배당금 요약 조회 — USD 환산 기준.
+
+    Dividend.amount_usd는 KRW 계정에서 KRW native 금액을 저장하므로
+    통화별로 SUM 후 native_to_usd로 환산한다 (get_cash_balance와 동일 패턴)."""
+    # 통화별 합산 후 USD 환산
+    sum_query = (
+        db.query(
+            models.Account.base_currency,
+            func.sum(models.Dividend.amount_usd).label('total'),
+        )
+        .join(models.Account, models.Dividend.account_id == models.Account.id)
+        .group_by(models.Account.base_currency)
+    )
+    sum_query = _filter_dividends(sum_query, account_id, year)
+
+    total_usd = sum(
+        native_to_usd(total, base_cur, fx_rate_krw)
+        for base_cur, total in sum_query.all()
+        if total is not None
+    )
+
+    # 건수 / 종목 수는 통화 그룹화와 무관하므로 별도 집계
+    count_query = db.query(
+        func.count(models.Dividend.id).label('count'),
+        func.count(func.distinct(models.Dividend.ticker)).label('tickers_count'),
+    )
+    count_query = _filter_dividends(count_query, account_id, year)
+    counts = count_query.first()
 
     return {
-        'total_dividends_usd': result.total or 0.0,
-        'dividend_count': result.count or 0,
-        'tickers_with_dividends': result.tickers_count or 0
+        'total_dividends_usd': total_usd,
+        'dividend_count': (counts.count if counts else 0) or 0,
+        'tickers_with_dividends': (counts.tickers_count if counts else 0) or 0
     }
 
 
 def get_dividends_by_ticker(
     db: Session,
     account_id: Optional[int] = None,
-    year: Optional[int] = None
+    year: Optional[int] = None,
+    fx_rate_krw: float = 1350.0,
 ) -> List[dict]:
-    """티커별 배당금 집계"""
-    query = db.query(
-        models.Dividend.ticker,
-        func.sum(models.Dividend.amount_usd).label('total_amount'),
-        func.count(models.Dividend.id).label('count'),
-        func.max(models.Dividend.dividend_date).label('latest_date')
+    """티커별 배당금 집계 — USD 환산 기준.
+
+    Dividend.amount_usd는 KRW 계정에서 native 금액이므로 (ticker, 계정 통화)별로
+    SUM 후 native_to_usd로 환산하고, 같은 ticker가 여러 통화에 걸칠 경우 USD로 병합한다."""
+    query = (
+        db.query(
+            models.Dividend.ticker,
+            models.Account.base_currency,
+            func.sum(models.Dividend.amount_usd).label('total_amount'),
+            func.count(models.Dividend.id).label('count'),
+            func.max(models.Dividend.dividend_date).label('latest_date'),
+        )
+        .join(models.Account, models.Dividend.account_id == models.Account.id)
     )
+    query = _filter_dividends(query, account_id, year)
+    query = query.group_by(models.Dividend.ticker, models.Account.base_currency)
 
-    if account_id is not None:
-        query = query.filter(models.Dividend.account_id == account_id)
+    # ticker별로 USD 환산하여 병합
+    agg: dict = {}
+    for r in query.all():
+        usd = native_to_usd(r.total_amount or 0.0, r.base_currency, fx_rate_krw)
+        entry = agg.get(r.ticker)
+        if entry is None:
+            agg[r.ticker] = {
+                'ticker': r.ticker,
+                'total_amount_usd': usd,
+                'count': r.count,
+                'latest_date': r.latest_date,
+            }
+        else:
+            entry['total_amount_usd'] += usd
+            entry['count'] += r.count
+            if r.latest_date and (entry['latest_date'] is None or r.latest_date > entry['latest_date']):
+                entry['latest_date'] = r.latest_date
 
-    if year is not None:
-        query = query.filter(func.extract('year', models.Dividend.dividend_date) == year)
-
-    query = query.group_by(models.Dividend.ticker).order_by(func.sum(models.Dividend.amount_usd).desc())
-
-    results = query.all()
-
-    return [
-        {
-            'ticker': r.ticker,
-            'total_amount_usd': r.total_amount,
-            'count': r.count,
-            'latest_date': r.latest_date
-        }
-        for r in results
-    ]
+    return sorted(agg.values(), key=lambda x: x['total_amount_usd'], reverse=True)
 
 
 def check_dividend_exists(
