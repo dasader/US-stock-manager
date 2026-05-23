@@ -15,6 +15,12 @@ logger = logging.getLogger(__name__)
 class KRXService:
     """pykrx 래퍼. sync API를 스레드풀에서 실행하여 async 컨텍스트 대응."""
 
+    def __init__(self):
+        # 종목명 검색용 {ticker: name} 캐시 (KOSPI+KOSDAQ, TTL 24h)
+        self._ticker_name_map: Optional[dict] = None
+        self._ticker_name_map_ts: datetime = datetime.min
+        self._ticker_name_map_ttl = timedelta(hours=24)
+
     def get_name(self, ticker: str) -> Optional[str]:
         code = to_krx_code(ticker)
         if code == "04020000":
@@ -116,6 +122,47 @@ class KRXService:
 
     async def get_name_async(self, ticker: str) -> Optional[str]:
         return await asyncio.to_thread(self.get_name, ticker)
+
+    def _build_ticker_name_map(self) -> dict:
+        """KOSPI+KOSDAQ 전체 {ticker: name} 맵 빌드 (pykrx 호출 다수)."""
+        name_map: dict = {}
+        for mkt in ("KOSPI", "KOSDAQ"):
+            try:
+                tickers = stock.get_market_ticker_list(market=mkt)
+            except Exception as e:
+                logger.warning(f"krx ticker list failed for {mkt}: {e}")
+                continue
+            for t in tickers:
+                try:
+                    name_map[t] = stock.get_market_ticker_name(t)
+                except Exception:
+                    continue
+        return name_map
+
+    def get_ticker_name_map(self) -> dict:
+        """{ticker: name} 맵을 TTL(24h) 캐시하여 반환. 검색마다 전체 재조회를 피한다."""
+        now = datetime.now()
+        if (
+            self._ticker_name_map is not None
+            and (now - self._ticker_name_map_ts) < self._ticker_name_map_ttl
+        ):
+            return self._ticker_name_map
+        self._ticker_name_map = self._build_ticker_name_map()
+        self._ticker_name_map_ts = now
+        return self._ticker_name_map
+
+    def search_by_name(self, query: str, limit: int = 20) -> list:
+        """종목명 부분 일치 검색. 캐시된 맵에서 인메모리 필터.
+
+        Returns: [(ticker, name), ...] (최대 limit개, KOSPI→KOSDAQ 순).
+        """
+        results = []
+        for ticker, name in self.get_ticker_name_map().items():
+            if name and query in name:
+                results.append((ticker, name))
+                if len(results) >= limit:
+                    break
+        return results
 
 
 krx_service = KRXService()
