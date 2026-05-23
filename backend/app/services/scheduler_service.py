@@ -11,22 +11,9 @@ from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.executors.pool import ThreadPoolExecutor
 import pytz
 
-from .. import crud, schemas
-from ..services.position_engine import PositionEngine
-from ..services.price_aggregator import price_aggregator
+from ..services.snapshot_builder import build_daily_snapshots
 
 logger = logging.getLogger(__name__)
-
-
-def _group_trades_by_account(trades: list) -> dict:
-    """거래 목록을 account_id 기준으로 분리 (N+1 쿼리 방지)"""
-    grouped: dict = {}
-    for trade in trades:
-        acc_id = trade["account_id"]
-        if acc_id not in grouped:
-            grouped[acc_id] = []
-        grouped[acc_id].append(trade)
-    return grouped
 
 
 class SnapshotScheduler:
@@ -184,139 +171,12 @@ def create_daily_snapshot_job() -> dict:
             fx_rate = 1350.0
         logger.info(f"[스냅샷 생성] 적용 환율: 1 USD = {fx_rate:.2f} KRW")
 
-        # 기존 스냅샷 삭제
-        deleted_count = crud.delete_snapshots_by_date(db, today)
-        logger.info(f"[스냅샷 생성] 기존 스냅샷 {deleted_count}개 삭제 완료")
+        # 스냅샷 생성 (snapshot_builder 공통 로직 사용)
+        result = build_daily_snapshots(db, today, fx_rate)
+        created_count = result["created_count"]
+        total_market_value_usd = result["total_market_value_usd"]
+        total_pl_usd = result["total_pl_usd"]
 
-        created_count = 0
-
-        # 계정 맵 로드 (통화 판별용)
-        all_accounts = crud.get_accounts(db)
-        accounts_map = {a.id: a for a in all_accounts}
-
-        # 전체 계정 스냅샷
-        all_trades = crud.get_all_trades_for_calculation(db)
-        engine_all = PositionEngine()
-        engine_all.process_trades(all_trades)
-        positions_all = engine_all.get_all_positions(include_closed=False)
-
-        # 가격 데이터 조회
-        price_data = price_aggregator.get_prices_for_positions(positions_all)
-        # 통화 인식 집계: KRW 계정의 native KRW 금액을 USD로 환산하여 합산
-        mc_metrics = price_aggregator.calculate_position_metrics_multicurrency(
-            positions_all, price_data, accounts_map, fx_rate, "USD"
-        )
-        total_market_value_usd = (
-            mc_metrics["native_usd_market_value"]
-            + mc_metrics["native_krw_market_value"] / fx_rate
-        )
-        total_unrealized_pl_usd = (
-            mc_metrics["native_usd_unrealized_pl"]
-            + mc_metrics["native_krw_unrealized_pl"] / fx_rate
-        )
-        total_realized_pl_usd = sum(
-            pos.realized_pl / fx_rate
-            if getattr(accounts_map.get(pos.account_id), 'base_currency', 'USD') == 'KRW'
-            else pos.realized_pl
-            for pos in engine_all.positions.values()
-        )
-        total_pl_usd = total_unrealized_pl_usd + total_realized_pl_usd
-
-        # 전체 요약 스냅샷 생성
-        snapshot_summary = schemas.DailySnapshotCreate(
-            snapshot_date=today,
-            account_id=None,
-            ticker=None,
-            total_market_value_usd=total_market_value_usd,
-            total_unrealized_pl_usd=total_unrealized_pl_usd,
-            total_realized_pl_usd=total_realized_pl_usd,
-            total_pl_usd=total_pl_usd
-        )
-        crud.create_snapshot(db, snapshot_summary)
-        created_count += 1
-
-        # 각 포지션별 스냅샷 생성
-        for position in positions_all:
-            if position['shares'] > 0:  # 보유 중인 포지션만
-                ticker = position['ticker']
-                price = price_data.get(ticker, {}).get('price_usd')
-
-                if price:
-                    snapshot_position = schemas.DailySnapshotCreate(
-                        snapshot_date=today,
-                        account_id=None,  # 전체 계정
-                        ticker=ticker,
-                        shares=position['shares'],
-                        avg_cost_usd=position['avg_cost_usd'],
-                        market_price_usd=price,
-                        market_value_usd=position['shares'] * price,
-                        unrealized_pl_usd=position.get('unrealized_pl_usd'),
-                        unrealized_pl_percent=position.get('unrealized_pl_percent')
-                    )
-                    crud.create_snapshot(db, snapshot_position)
-                    created_count += 1
-
-        # 계정별 스냅샷 생성 — all_trades 재사용으로 N+1 제거
-        accounts = crud.get_accounts(db, is_active=True)
-        trades_by_account = _group_trades_by_account(all_trades)
-        for account in accounts:
-            account_trades = trades_by_account.get(account.id, [])
-            engine_account = PositionEngine()
-            engine_account.process_trades(account_trades)
-            positions_account = engine_account.get_all_positions(include_closed=False)
-
-            # 계정별 가격 데이터 조회 (통화 인식 집계)
-            price_data_account = price_aggregator.get_prices_for_positions(positions_account)
-            mc_account = price_aggregator.calculate_position_metrics_multicurrency(
-                positions_account, price_data_account, accounts_map, fx_rate, "USD"
-            )
-            account_market_value = (
-                mc_account["native_usd_market_value"]
-                + mc_account["native_krw_market_value"] / fx_rate
-            )
-            account_unrealized_pl = (
-                mc_account["native_usd_unrealized_pl"]
-                + mc_account["native_krw_unrealized_pl"] / fx_rate
-            )
-            account_base_cur = getattr(account, 'base_currency', 'USD') or 'USD'
-            raw_account_realized = engine_account.get_total_realized_pl()
-            account_realized_pl = raw_account_realized / fx_rate if account_base_cur == 'KRW' else raw_account_realized
-            account_total_pl = account_unrealized_pl + account_realized_pl
-            
-            # 계정별 요약 스냅샷
-            snapshot_account_summary = schemas.DailySnapshotCreate(
-                snapshot_date=today,
-                account_id=account.id,
-                ticker=None,
-                total_market_value_usd=account_market_value,
-                total_unrealized_pl_usd=account_unrealized_pl,
-                total_realized_pl_usd=account_realized_pl,
-                total_pl_usd=account_total_pl
-            )
-            crud.create_snapshot(db, snapshot_account_summary)
-            created_count += 1
-            
-            # 계정별 포지션 스냅샷
-            for position in positions_account:
-                if position['shares'] > 0:
-                    ticker = position['ticker']
-                    price = price_data_account.get(ticker, {}).get('price_usd')
-                    
-                    if price:
-                        snapshot_account_position = schemas.DailySnapshotCreate(
-                            snapshot_date=today,
-                            account_id=account.id,
-                            ticker=ticker,
-                            shares=position['shares'],
-                            avg_cost_usd=position['avg_cost_usd'],
-                            market_price_usd=price,
-                            market_value_usd=position['shares'] * price,
-                            unrealized_pl_usd=position.get('unrealized_pl_usd'),
-                            unrealized_pl_percent=position.get('unrealized_pl_percent')
-                        )
-                        crud.create_snapshot(db, snapshot_account_position)
-                        created_count += 1
-        
         db.commit()
         
         logger.info(f"[스냅샷 생성] ✅ 완료!")

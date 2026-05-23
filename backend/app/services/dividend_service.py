@@ -12,11 +12,7 @@ logger = logging.getLogger(__name__)
 
 class DividendService:
     """yfinance를 활용한 배당금 조회 서비스"""
-    
-    def __init__(self):
-        self.cache = {}  # 간단한 캐시 (티커별)
-        self.cache_ttl = 3600  # 1시간
-    
+
     def get_dividend_history(
         self,
         ticker: str,

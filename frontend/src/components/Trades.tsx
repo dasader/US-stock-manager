@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { tradesApi, pricesApi, positionsApi, accountsApi } from '@/services/api';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatCurrency, formatNumber, cn } from '@/lib/utils';
 import { useToast } from '@/hooks/useToast';
+import { useInvalidateQueries } from '@/hooks/useInvalidateQueries';
+import { useMutationWithToast } from '@/hooks/useMutationWithToast';
 import CsvManagementModal from './CsvManagementModal';
 import type { Trade, Account, Currency } from '@/types';
 import {
@@ -29,12 +31,11 @@ interface TradesProps {
   accountId: number | null;
 }
 
-const INVALIDATE_KEYS = ['trades', 'positions', 'dashboard-summary', 'cash-transactions', 'cash-summary'];
 const PAGE_SIZE = 20;
 
 export default function Trades({ accountId }: TradesProps) {
-  const queryClient = useQueryClient();
   const { toast } = useToast();
+  const invalidate = useInvalidateQueries();
 
   // --- State ---
   const [showPanel, setShowPanel] = useState(false);
@@ -98,8 +99,11 @@ export default function Trades({ accountId }: TradesProps) {
     queryFn: async () => (await accountsApi.getAll()).data,
   });
 
+  // 페이징은 클라이언트 측 slice로 처리하므로 currentPage는 쿼리키에서 제외한다.
+  // (queryFn이 skip/limit을 쓰지 않아 currentPage를 키에 두면 페이지 이동마다
+  //  전체 거래 이력을 불필요하게 재조회하게 됨)
   const { data: trades, isLoading } = useQuery({
-    queryKey: ['trades', accountId, debouncedFilters, currentPage],
+    queryKey: ['trades', accountId, debouncedFilters],
     queryFn: async () =>
       (
         await tradesApi.getAll({
@@ -127,49 +131,54 @@ export default function Trades({ accountId }: TradesProps) {
   });
 
   // --- Mutations ---
-  const invalidateAll = useCallback(() => {
-    INVALIDATE_KEYS.forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
-  }, [queryClient]);
+  const createTradeMutation = useMutationWithToast(
+    (data: Omit<Trade, 'id' | 'created_at' | 'updated_at'>) => tradesApi.create(data),
+    {
+      errorMessage: '거래 등록 실패',
+      onSuccess: (_res, variables) => {
+        invalidate.afterTradeChange();
+        setFormData((prev) => ({ ...prev, shares: '', price_usd: '', note: '' }));
+        toast({ title: '거래 등록 완료', description: `${variables.ticker} ${variables.side} 거래가 등록되었습니다.`, variant: 'success' });
+        setShowPanel(false);
+      },
+    },
+  );
 
-  const createTradeMutation = useMutation({
-    mutationFn: (data: Omit<Trade, 'id' | 'created_at' | 'updated_at'>) => tradesApi.create(data),
-    onSuccess: (_res, variables) => {
-      invalidateAll();
-      setFormData((prev) => ({ ...prev, shares: '', price_usd: '', note: '' }));
-      toast({ title: '거래 등록 완료', description: `${variables.ticker} ${variables.side} 거래가 등록되었습니다.`, variant: 'success' });
-      setShowPanel(false);
+  const updateTradeMutation = useMutationWithToast(
+    ({ id, data }: { id: number; data: Partial<Trade> }) => tradesApi.update(id, data),
+    {
+      errorMessage: '거래 수정 실패',
+      onSuccess: () => {
+        invalidate.afterTradeChange();
+        setEditingId(null);
+        setEditForm({});
+        toast({ title: '거래 수정 완료', variant: 'success' });
+      },
     },
-    onError: (error: { message?: string }) => {
-      toast({ title: '거래 등록 실패', description: error.message || '알 수 없는 오류', variant: 'destructive' });
-    },
-  });
+  );
 
-  const updateTradeMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: Partial<Trade> }) => tradesApi.update(id, data),
-    onSuccess: () => {
-      invalidateAll();
-      setEditingId(null);
-      setEditForm({});
-      toast({ title: '거래 수정 완료', variant: 'success' });
+  const deleteTradeMutation = useMutationWithToast(
+    (id: number) => tradesApi.delete(id),
+    {
+      errorMessage: '거래 삭제 실패',
+      onSuccess: () => {
+        invalidate.afterTradeChange();
+        toast({ title: '거래 삭제 완료', variant: 'success' });
+      },
     },
-  });
+  );
 
-  const deleteTradeMutation = useMutation({
-    mutationFn: (id: number) => tradesApi.delete(id),
-    onSuccess: () => {
-      invalidateAll();
-      toast({ title: '거래 삭제 완료', variant: 'success' });
+  const bulkDeleteMutation = useMutationWithToast(
+    (ids: number[]) => tradesApi.bulkDelete(ids),
+    {
+      errorMessage: '거래 삭제 실패',
+      onSuccess: () => {
+        invalidate.afterTradeChange();
+        setSelectedTrades([]);
+        toast({ title: '선택 거래 삭제 완료', variant: 'success' });
+      },
     },
-  });
-
-  const bulkDeleteMutation = useMutation({
-    mutationFn: (ids: number[]) => tradesApi.bulkDelete(ids),
-    onSuccess: () => {
-      invalidateAll();
-      setSelectedTrades([]);
-      toast({ title: '선택 거래 삭제 완료', variant: 'success' });
-    },
-  });
+  );
 
   // --- Helpers ---
   const getAccountName = useCallback(
@@ -644,7 +653,7 @@ export default function Trades({ accountId }: TradesProps) {
 
         {/* Panel body */}
         <div className="flex-1 overflow-y-auto px-5 py-5">
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form id="trade-form" onSubmit={handleSubmit} className="space-y-5">
             {/* Account toggle */}
             <div className="space-y-2">
               <Label className="text-sm font-medium">계정 *</Label>
@@ -847,10 +856,10 @@ export default function Trades({ accountId }: TradesProps) {
         <div className="px-5 py-4 border-t border-border/50">
           <Button
             type="submit"
+            form="trade-form"
             className="w-full h-12 text-base font-semibold"
             variant="gold"
             disabled={createTradeMutation.isPending || isValidatingTicker}
-            onClick={handleSubmit}
           >
             {createTradeMutation.isPending ? (
               <>
@@ -873,7 +882,7 @@ export default function Trades({ accountId }: TradesProps) {
         onClose={() => setIsCsvModalOpen(false)}
         accountId={accountId}
         filters={filters}
-        onImportSuccess={() => invalidateAll()}
+        onImportSuccess={() => invalidate.afterCsvImport()}
       />
     </div>
   );

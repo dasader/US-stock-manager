@@ -14,7 +14,7 @@ from ..services.fx_service import fx_service
 from ..services.position_engine import PositionEngine
 from ..services.market_resolver import resolve_market
 from ..services.krx_service import krx_service
-from ..services.dividend_tax import apply_withholding_tax
+from ..services.dividend_tax import apply_withholding_tax, TAX_RATES
 
 logger = logging.getLogger(__name__)
 
@@ -69,8 +69,7 @@ async def get_dividend_summary(
 ):
     """배당금 요약 조회"""
     # 환율 조회 (요약을 USD 정규화하는 데 필요)
-    fx_data = await fx_service.get_rate("USD", "KRW")
-    fx_rate = fx_data['rate'] if fx_data else 1350.0
+    fx_rate = await fx_service.get_usd_krw_rate()
 
     summary_data = crud.get_dividend_summary(db, account_id, year, fx_rate)
 
@@ -89,8 +88,7 @@ async def get_dividends_by_ticker(
     db: Session = Depends(get_db)
 ):
     """티커별 배당금 집계 — USD 환산 기준"""
-    fx_data = await fx_service.get_rate("USD", "KRW")
-    fx_rate = fx_data['rate'] if fx_data else 1350.0
+    fx_rate = await fx_service.get_usd_krw_rate()
     results = crud.get_dividends_by_ticker(db, account_id, year, fx_rate)
     return [schemas.DividendByTicker(**r) for r in results]
 
@@ -174,22 +172,10 @@ def _auto_import_krx(db: Session, request: schemas.DividendAutoImportRequest, ac
         if div_date < start_date or div_date > end_date:
             continue
 
-        trades_until = [
-            t for t in all_trades
-            if t["trade_date"] <= div_date and t["ticker"] == request.ticker
-        ]
-        if not trades_until:
+        shares_held = crud.shares_held_at(all_trades, request.ticker, div_date)
+        if shares_held <= 0:
             no_shares_count += 1
             continue
-
-        engine = PositionEngine()
-        engine.process_trades(trades_until)
-        position = engine.get_position(request.ticker)
-        if not position or position.is_closed() or position.total_shares <= 0:
-            no_shares_count += 1
-            continue
-
-        shares_held = position.total_shares
         gross = dps * shares_held
         _, tax_withheld, net = apply_withholding_tax(gross, "KRW")
 
@@ -292,27 +278,10 @@ def auto_import_dividends(
             
             # 배당락일 시점의 보유 수량 계산
             # PositionEngine을 사용하여 배당락일까지의 거래만 처리
-            trades_until_div_date = [
-                t for t in all_trades 
-                if t["trade_date"] <= div_date and t["ticker"] == request.ticker
-            ]
-            
-            if not trades_until_div_date:
-                # 배당락일 이전에 매수한 적이 없음
+            shares_held = crud.shares_held_at(all_trades, request.ticker, div_date)
+            if shares_held <= 0:
                 no_shares_count += 1
                 continue
-            
-            # PositionEngine으로 배당락일 시점의 포지션 계산
-            engine = PositionEngine()
-            engine.process_trades(trades_until_div_date)
-            position = engine.get_position(request.ticker)
-            
-            if not position or position.is_closed() or position.total_shares <= 0:
-                # 배당락일 시점에 보유 수량이 없음
-                no_shares_count += 1
-                continue
-            
-            shares_held = position.total_shares
             
             # 총 배당금 계산 (주당 배당금 x 보유 수량)
             gross_dividend = amount_per_share * shares_held
@@ -604,27 +573,16 @@ def import_ticker_dividends(
         amount_per_share = div['amount']
 
         # 배당락일 시점의 보유 수량 계산
-        trades_until_div_date = [
-            t for t in all_trades
-            if t["trade_date"] <= div_date and t["ticker"] == ticker
-        ]
-
-        if not trades_until_div_date:
+        shares_held = crud.shares_held_at(all_trades, ticker, div_date)
+        if shares_held <= 0:
             continue
-
-        # 포지션 계산
-        engine = PositionEngine()
-        engine.process_trades(trades_until_div_date)
-        position = engine.get_position(ticker)
-
-        if not position or position.is_closed() or position.total_shares <= 0:
-            continue
-
-        shares_held = position.total_shares
 
         # 총 배당금 계산
         gross_dividend = amount_per_share * shares_held
-        tax_rate = 0.15
+        # 세율은 dividend_tax.TAX_RATES 단일 소스 사용 (하드코딩 0.15 제거).
+        # 산술식은 기존과 동일하게 유지 — 반올림을 도입하면 amount_usd 정확매칭
+        # 기반 중복확인(check_dividend_exists)이 기존 데이터와 어긋날 수 있음.
+        tax_rate = TAX_RATES["USD"]
         tax_withheld = gross_dividend * tax_rate
         net_dividend = gross_dividend - tax_withheld
 

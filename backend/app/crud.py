@@ -9,6 +9,7 @@ from datetime import date, datetime
 from . import models, schemas
 from .services.position_engine import PositionEngine
 from .services.dividend_service import dividend_service
+from .services.dividend_tax import TAX_RATES
 
 logger = logging.getLogger(__name__)
 
@@ -364,6 +365,55 @@ def native_to_usd(amount: float, base_currency: str, fx_rate: float) -> float:
     return amount
 
 
+def aggregate_realized_pl_usd(positions, accounts_map: dict, fx_rate_krw: float) -> float:
+    """여러 포지션의 realized_pl을 각 계정 base_currency 기준으로 USD 환산하여 합산.
+
+    KRW 계정 포지션의 realized_pl(native KRW)은 fx_rate로 나눠 USD로 맞춘다.
+    dashboard / snapshots / scheduler에서 중복되던 제너레이터식을 통합.
+    positions: PositionEngine.positions.values() 같은 Position 객체 이터러블.
+    """
+    return sum(
+        native_to_usd(
+            pos.realized_pl,
+            getattr(accounts_map.get(pos.account_id), 'base_currency', 'USD') or 'USD',
+            fx_rate_krw,
+        )
+        for pos in positions
+    )
+
+
+def to_usd_krw_pair(native: float, base_currency: str, fx_rate_krw: float) -> tuple:
+    """native 금액을 (usd, krw) 쌍으로 환산. base_currency 기준.
+
+    KRW 계정: native는 KRW → (native/rate, native).
+    USD 계정: native는 USD → (native, native*rate).
+    """
+    rate = fx_rate_krw if fx_rate_krw and fx_rate_krw > 0 else 1.0
+    if base_currency == 'KRW':
+        return (native / rate, native)
+    return (native, native * rate)
+
+
+def shares_held_at(all_trades: list, ticker: str, as_of_date) -> float:
+    """as_of_date(배당락일 등) 시점에 보유 중인 ticker 수량을 FIFO로 계산.
+
+    보유 이력이 없거나 청산/0주이면 0.0 반환. 배당 자동수집/미리보기 4개 경로에서
+    중복되던 'as_of까지 거래 필터 → PositionEngine → 보유수량' 패턴을 통합.
+    """
+    relevant = [
+        t for t in all_trades
+        if t["trade_date"] <= as_of_date and t["ticker"] == ticker
+    ]
+    if not relevant:
+        return 0.0
+    engine = PositionEngine()
+    engine.process_trades(relevant)
+    position = engine.get_position(ticker)
+    if not position or position.is_closed() or position.total_shares <= 0:
+        return 0.0
+    return position.total_shares
+
+
 def get_cash_balance(db: Session, account_id: Optional[int] = None, fx_rate_krw: float = 1350.0) -> float:
     """현재 현금 잔액 계산 — USD 환산 기준.
     통화별로 SQL SUM 후 Python에서 FX 변환 (O(통화 종류) = 사실상 O(1))."""
@@ -387,6 +437,39 @@ def get_cash_balance(db: Session, account_id: Optional[int] = None, fx_rate_krw:
         for base_cur, net in query.all()
         if net is not None
     )
+
+
+def get_deposits_withdrawals_usd(
+    db: Session, account_id: Optional[int] = None, fx_rate_krw: float = 1350.0
+) -> tuple:
+    """입금/출금 총액을 USD 환산하여 (deposits_usd, withdrawals_usd)로 반환.
+
+    통화별 SQL SUM 후 FX 변환 — 기존의 'get_cash_list(limit=10000) 전체 로드 +
+    Python 합산' 방식을 대체한다(행 수와 무관, 10000행 초과 시 절단되던 문제도 해소).
+    native_to_usd가 통화별 선형 변환이므로 통화별로 합산 후 변환해도 결과 동일.
+    """
+    from sqlalchemy import func, case
+
+    deposit_expr = case((models.Cash.transaction_type == 'DEPOSIT', models.Cash.amount_usd), else_=0)
+    withdraw_expr = case((models.Cash.transaction_type == 'WITHDRAW', models.Cash.amount_usd), else_=0)
+    query = (
+        db.query(
+            models.Account.base_currency,
+            func.sum(deposit_expr).label('deposits'),
+            func.sum(withdraw_expr).label('withdrawals'),
+        )
+        .join(models.Account, models.Cash.account_id == models.Account.id)
+        .group_by(models.Account.base_currency)
+    )
+    if account_id:
+        query = query.filter(models.Cash.account_id == account_id)
+
+    deposits_usd = 0.0
+    withdrawals_usd = 0.0
+    for base_cur, deposits, withdrawals in query.all():
+        deposits_usd += native_to_usd(deposits or 0.0, base_cur, fx_rate_krw)
+        withdrawals_usd += native_to_usd(withdrawals or 0.0, base_cur, fx_rate_krw)
+    return deposits_usd, withdrawals_usd
 
 
 def delete_trades_bulk(db: Session, trade_ids: List[int]) -> int:
@@ -473,6 +556,29 @@ def get_snapshots_by_date(db: Session, snapshot_date: date) -> List[models.Daily
     return db.query(models.DailySnapshot).filter(
         models.DailySnapshot.snapshot_date == snapshot_date
     ).all()
+
+
+def get_position_snapshots_map(
+    db: Session,
+    snapshot_date: date,
+    account_id: Optional[int] = None,
+) -> Dict[str, models.DailySnapshot]:
+    """특정 날짜·계정 범위의 종목별 스냅샷을 {ticker: snapshot} 맵으로 한 번에 조회.
+
+    대시보드 일간변동 계산에서 포지션마다 get_snapshot_by_date를 호출하던
+    N+1 쿼리를 1회 조회로 대체하기 위한 헬퍼. ticker가 설정된(요약이 아닌)
+    스냅샷만 대상으로 한다.
+    """
+    query = db.query(models.DailySnapshot).filter(
+        models.DailySnapshot.snapshot_date == snapshot_date,
+        models.DailySnapshot.ticker.isnot(None),
+    )
+    if account_id is None:
+        query = query.filter(models.DailySnapshot.account_id.is_(None))
+    else:
+        query = query.filter(models.DailySnapshot.account_id == account_id)
+
+    return {snap.ticker: snap for snap in query.all()}
 
 
 def delete_snapshots_by_date(db: Session, snapshot_date: date) -> int:
@@ -774,25 +880,12 @@ def generate_dividend_preview(
         amount_per_share = div['amount']
 
         # 배당락일 시점의 보유 수량 계산
-        trades_until_div_date = [
-            t for t in all_trades
-            if t["trade_date"] <= div_date and t["ticker"] == ticker
-        ]
-
-        if not trades_until_div_date:
+        shares_held = shares_held_at(all_trades, ticker, div_date)
+        if shares_held <= 0:
             continue
-
-        # 포지션 계산
-        engine = PositionEngine()
-        engine.process_trades(trades_until_div_date)
-        position = engine.get_position(ticker)
-
-        if not position or position.is_closed() or position.total_shares <= 0:
-            continue
-
-        shares_held = position.total_shares
         gross_dividend = amount_per_share * shares_held
-        tax_withheld = gross_dividend * 0.15
+        # 세율은 dividend_tax.TAX_RATES 단일 소스 사용 (하드코딩 0.15 제거, 산술식 동일)
+        tax_withheld = gross_dividend * TAX_RATES["USD"]
         net_dividend = gross_dividend - tax_withheld
 
         # 중복 확인

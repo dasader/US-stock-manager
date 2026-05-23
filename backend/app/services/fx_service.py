@@ -1,13 +1,15 @@
 """
 환율 조회 서비스 (다중 API fallback 지원)
 """
+import logging
 import httpx
 from datetime import datetime, date
 from typing import Optional, Dict
-import os
 
-# API 키 설정
-EXCHANGERATE_API_KEY = os.getenv("EXCHANGERATE_API_KEY", "")
+logger = logging.getLogger(__name__)
+
+# USD→KRW 환율 조회 실패 시 사용하는 기본값 (전역 단일 소스)
+DEFAULT_USD_KRW = 1350.0
 
 
 class FXService:
@@ -31,7 +33,7 @@ class FXService:
         # 캐시 확인
         if cache_key in self.cache:
             cached_data = self.cache[cache_key]
-            if (datetime.now() - cached_data['timestamp']).seconds < self.cache_duration:
+            if (datetime.now() - cached_data['timestamp']).total_seconds() < self.cache_duration:
                 return {
                     "base": base,
                     "quote": quote,
@@ -50,16 +52,19 @@ class FXService:
         if rate:
             return self._cache_and_return(cache_key, base, quote, rate)
         
-        # 3. 한국수출입은행 API 시도 (한국 공식 환율)
-        if quote == "KRW" or base == "KRW":
-            rate = await self._fetch_from_koreaexim(base, quote)
-            if rate:
-                return self._cache_and_return(cache_key, base, quote, rate)
-        
         # 모든 API 실패 시 기본값 반환
-        print(f"All FX APIs failed for {base}/{quote}, using default rate")
-        default_rate = 1350.0 if (base == "USD" and quote == "KRW") else 1.0
+        logger.warning("All FX APIs failed for %s/%s, using default rate", base, quote)
+        default_rate = DEFAULT_USD_KRW if (base == "USD" and quote == "KRW") else 1.0
         return self._cache_and_return(cache_key, base, quote, default_rate)
+
+    async def get_usd_krw_rate(self) -> float:
+        """USD→KRW 환율을 float로 반환 (실패 시 DEFAULT_USD_KRW).
+
+        as_of가 필요 없는 호출처에서 'get_rate 후 rate 추출 + 1350.0 기본값'
+        보일러플레이트를 대체한다.
+        """
+        data = await self.get_rate("USD", "KRW")
+        return data["rate"] if data else DEFAULT_USD_KRW
     
     async def _fetch_from_exchangerate_api(self, base: str, quote: str) -> Optional[float]:
         """ExchangeRate-API에서 환율 조회"""
@@ -71,10 +76,10 @@ class FXService:
                 data = response.json()
                 if 'rates' in data and quote in data['rates']:
                     rate = float(data['rates'][quote])
-                    print(f"FX rate fetched from ExchangeRate-API: {base}/{quote} = {rate:.2f}")
+                    logger.info("FX rate fetched from ExchangeRate-API: %s/%s = %.2f", base, quote, rate)
                     return rate
         except Exception as e:
-            print(f"ExchangeRate-API error: {e}")
+            logger.warning("ExchangeRate-API error: %s", e)
         return None
     
     async def _fetch_from_frankfurter(self, base: str, quote: str) -> Optional[float]:
@@ -88,27 +93,10 @@ class FXService:
                 data = response.json()
                 if 'rates' in data and quote in data['rates']:
                     rate = float(data['rates'][quote])
-                    print(f"FX rate fetched from Frankfurter: {base}/{quote} = {rate:.2f}")
+                    logger.info("FX rate fetched from Frankfurter: %s/%s = %.2f", base, quote, rate)
                     return rate
         except Exception as e:
-            print(f"Frankfurter API error: {e}")
-        return None
-    
-    async def _fetch_from_koreaexim(self, base: str, quote: str) -> Optional[float]:
-        """한국수출입은행 API에서 환율 조회"""
-        try:
-            # 한국수출입은행 API는 KRW 기준
-            if base == "USD" and quote == "KRW":
-                # 오늘 날짜
-                today = datetime.now().strftime("%Y%m%d")
-                url = f"https://www.koreaexim.go.kr/site/program/financial/exchangeJSON?authkey=YOUR_KEY&searchdate={today}&data=AP01"
-                
-                # API 키가 없으면 스킵
-                # 참고: 한국수출입은행 API는 별도 신청 필요
-                # https://www.koreaexim.go.kr/ir/HPHKIR020M01
-                return None
-        except Exception as e:
-            print(f"Korea Eximbank API error: {e}")
+            logger.warning("Frankfurter API error: %s", e)
         return None
     
     def _cache_and_return(self, cache_key: str, base: str, quote: str, rate: float) -> Dict:

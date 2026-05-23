@@ -111,7 +111,7 @@ class Position(BaseModel):
     holding_days: Optional[int] = None
     day_change_pl_usd: Optional[float] = None  # 전일 대비 손익 변화
     day_change_pl_percent: Optional[float] = None  # 전일 대비 손익 변화율 (%)
-    previous_close_price: Optional[float] = None  # 전일 종가 (Finnhub Quote API)
+    previous_close_price: Optional[float] = None  # 전일 종가 (yfinance previous_close)
     realized_pl_usd: Optional[float] = None  # 실현 손익
     currency: str = "USD"  # 계정 기준 통화 (USD 또는 KRW)
     longName: Optional[str] = None  # 종목 한국어명 (KRX 종목)

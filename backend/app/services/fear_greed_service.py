@@ -32,9 +32,9 @@ class FearGreedService:
         """
         # 캐시 확인
         if self.cache and self.cache_timestamp:
-            cache_age = (datetime.now() - self.cache_timestamp).seconds
+            cache_age = (datetime.now() - self.cache_timestamp).total_seconds()
             if cache_age < self.cache_duration:
-                logger.debug(f"[FEAR_GREED] 캐시된 데이터 사용 (age: {cache_age}s)")
+                logger.debug(f"[FEAR_GREED] 캐시된 데이터 사용 (age: {cache_age:.0f}s)")
                 return {
                     **self.cache,
                     "cached": True

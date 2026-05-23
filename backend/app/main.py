@@ -74,6 +74,14 @@ async def lifespan(app: FastAPI):
     logger.info("애플리케이션 종료 중...")
     background_price_service.stop_background_loading()
     snapshot_scheduler.stop()
+    # import 시점에 생성된 httpx AsyncClient 정리 (커넥션 풀 누수 방지)
+    from .services.fx_service import fx_service
+    from .services.fear_greed_service import fear_greed_service
+    for _svc in (fx_service, fear_greed_service):
+        try:
+            await _svc.client.aclose()
+        except Exception as e:
+            logger.warning("HTTP 클라이언트 종료 실패: %s", e)
     logger.info("애플리케이션 종료 완료")
 
 

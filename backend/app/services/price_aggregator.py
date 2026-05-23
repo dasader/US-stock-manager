@@ -209,7 +209,7 @@ class PriceAggregator:
                 
                 position['last_updated'] = price_info.get('as_of')
                 
-                # 전일 종가 추가 (Quote API에서 제공)
+                # 전일 종가 추가 (yfinance 제공)
                 if 'previous_close' in price_info and price_info['previous_close'] is not None:
                     position['previous_close_price'] = price_info['previous_close']
             else:

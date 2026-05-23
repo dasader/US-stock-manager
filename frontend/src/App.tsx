@@ -10,6 +10,7 @@ import Settings from './components/Settings';
 import { Toaster } from './components/ui/toaster';
 import { dashboardApi } from './services/api';
 import { cn } from './lib/utils';
+import { QUERY_CONFIG } from './constants/queryConfig';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -46,14 +47,20 @@ function AppContent() {
     });
   }, []);
 
-  // Fetch dashboard summary for topbar badges
+  // Fetch dashboard summary for topbar badges.
+  // Portfolio의 summary 쿼리와 동일한 키·파라미터·설정을 사용해 react-query가 중복
+  // 요청을 dedupe하도록 한다 — 가장 무거운 /dashboard/summary 엔드포인트가 TopBar와
+  // Portfolio에서 각각 60초로 폴링되어 분당 2회 호출되던 문제를 1회로 줄인다.
   const { data: summary } = useQuery({
-    queryKey: ['dashboard-summary-topbar', selectedAccountId],
-    queryFn: () => dashboardApi.getSummary({
-      account_id: selectedAccountId || undefined,
-    }).then((res) => res.data),
-    refetchInterval: 60000,
-    retry: 1,
+    queryKey: ['dashboard-summary', selectedAccountId],
+    queryFn: () =>
+      dashboardApi
+        .getSummary({
+          account_id: selectedAccountId ?? undefined,
+          include_account_summaries: selectedAccountId === null,
+        })
+        .then((res) => res.data),
+    ...QUERY_CONFIG.MEDIUM,
   });
 
   // Keyboard shortcuts

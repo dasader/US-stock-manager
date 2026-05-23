@@ -3,7 +3,8 @@
 섹터, 산업, 기업 정보 등을 조회합니다.
 """
 import logging
-from typing import Optional, Dict
+from typing import Optional, Dict, List
+from concurrent.futures import ThreadPoolExecutor
 import yfinance as yf
 from datetime import datetime, timedelta
 from ..core.exceptions import ExternalServiceError
@@ -268,6 +269,25 @@ class StockInfoService:
         self._cache[ticker] = stock_data
         logger.info(f"[STOCK_INFO] {ticker}: KRX 정보 사용 (name={name}, sector={sector})")
         return stock_data
+
+    def prefetch(self, tickers: List[str], max_workers: int = 8) -> None:
+        """여러 종목 정보를 병렬로 미리 조회해 캐시에 적재한다.
+
+        analysis 등에서 포지션 루프 진입 전에 호출하면, 콜드 캐시일 때
+        종목마다 직렬로 yfinance .info를 호출하던 블로킹을 제거할 수 있다.
+        이미 캐시에 유효한 항목은 건너뛴다. get_stock_info는 종목별로
+        서로 다른 캐시 키에만 쓰므로 스레드 동시 실행에 안전하다.
+        """
+        now = datetime.now()
+        to_fetch = [
+            t for t in dict.fromkeys(tickers)  # 중복 제거(순서 유지)
+            if t not in self._cache
+            or (now - self._cache[t].get('cached_at', datetime.min)) >= self._cache_ttl
+        ]
+        if not to_fetch:
+            return
+        with ThreadPoolExecutor(max_workers=min(max_workers, len(to_fetch))) as executor:
+            list(executor.map(self.get_stock_info, to_fetch))
 
     def get_sector_industry(self, ticker: str) -> Dict[str, str]:
         """

@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { cashApi, dividendsApi, accountsApi, tradesApi } from '@/services/api';
 import { useCurrencyConversion } from '@/hooks/useCurrencyConversion';
 import { useAccountCurrencyMap } from '@/hooks/useAccountCurrencyMap';
@@ -11,6 +11,8 @@ import { Label } from '@/components/ui/label';
 import { formatCurrency } from '@/lib/utils';
 import { DisplayCurrencyToggle } from '@/components/dashboard/DisplayCurrencyToggle';
 import { useToast } from '@/hooks/useToast';
+import { useInvalidateQueries } from '@/hooks/useInvalidateQueries';
+import { useMutationWithToast } from '@/hooks/useMutationWithToast';
 import { useChartTheme } from '@/hooks/useChartTheme';
 import {
   BarChart,
@@ -71,11 +73,6 @@ interface MonthlyChartData {
   withdrawals: number;
 }
 
-interface ApiLikeError {
-  message?: string;
-  response?: { data?: { detail?: string } };
-}
-
 // ---------- Helpers ----------
 
 function getMonthKey(dateStr: string): string {
@@ -96,8 +93,8 @@ function formatShortMonth(key: string): string {
 // ---------- Component ----------
 
 export default function CashFlow({ accountId }: CashFlowProps) {
-  const queryClient = useQueryClient();
   const { toast } = useToast();
+  const invalidate = useInvalidateQueries();
   const chartTheme = useChartTheme();
   const { toDisplay, displayCurrency, setDisplayCurrency } = useCurrencyConversion();
   const accountCurrencyMap = useAccountCurrencyMap();
@@ -333,74 +330,63 @@ export default function CashFlow({ accountId }: CashFlowProps) {
   const totalWithdrawalsDisplay = toDisplay(totalWithdrawalsUsd, 'USD');
 
   // --- Mutations ---
-  const invalidateAll = () => {
-    queryClient.invalidateQueries({ queryKey: ['cash-transactions'] });
-    queryClient.invalidateQueries({ queryKey: ['cash-summary'] });
-    queryClient.invalidateQueries({ queryKey: ['dividends'] });
-    queryClient.invalidateQueries({ queryKey: ['dividend-summary'] });
-    queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-  };
-
-  const cashCreateMutation = useMutation({
-    mutationFn: (data: Omit<Cash, 'id' | 'created_at' | 'updated_at' | 'related_trade_id'>) =>
-      cashApi.create(data),
-    onSuccess: () => {
-      invalidateAll();
-      setShowCashForm(false);
-      setCashForm({
-        account_id: accountId || '',
-        amount_usd: '',
-        transaction_type: 'DEPOSIT',
-        transaction_date: new Date().toISOString().split('T')[0],
-        note: '',
-      });
-      toast({ title: '입출금 등록 완료', variant: 'success' });
+  const cashCreateMutation = useMutationWithToast(
+    (data: Omit<Cash, 'id' | 'created_at' | 'updated_at' | 'related_trade_id'>) => cashApi.create(data),
+    {
+      errorMessage: '입출금 등록 실패',
+      onSuccess: () => {
+        invalidate.afterCashChange();
+        setShowCashForm(false);
+        setCashForm({
+          account_id: accountId || '',
+          amount_usd: '',
+          transaction_type: 'DEPOSIT',
+          transaction_date: new Date().toISOString().split('T')[0],
+          note: '',
+        });
+        toast({ title: '입출금 등록 완료', variant: 'success' });
+      },
     },
-    onError: (err: ApiLikeError) => {
-      toast({
-        title: '입출금 등록 실패',
-        description: err.response?.data?.detail || err.message,
-        variant: 'destructive',
-      });
-    },
-  });
+  );
 
-  const cashDeleteMutation = useMutation({
-    mutationFn: (id: number) => cashApi.delete(id),
-    onSuccess: () => {
-      invalidateAll();
-      toast({ title: '현금 내역 삭제 완료' });
+  const cashDeleteMutation = useMutationWithToast(
+    (id: number) => cashApi.delete(id),
+    {
+      errorMessage: '현금 내역 삭제 실패',
+      onSuccess: () => {
+        invalidate.afterCashChange();
+        toast({ title: '현금 내역 삭제 완료' });
+      },
     },
-  });
+  );
 
-  const dividendDeleteMutation = useMutation({
-    mutationFn: (id: number) => dividendsApi.delete(id),
-    onSuccess: () => {
-      invalidateAll();
-      toast({ title: '배당금 삭제 완료' });
+  const dividendDeleteMutation = useMutationWithToast(
+    (id: number) => dividendsApi.delete(id),
+    {
+      errorMessage: '배당금 삭제 실패',
+      onSuccess: () => {
+        invalidate.afterDividendChange();
+        toast({ title: '배당금 삭제 완료' });
+      },
     },
-  });
+  );
 
-  const yearImportMutation = useMutation({
-    mutationFn: (data: { account_id: number; year: number; tickers?: string[]; preview_only?: boolean }) =>
+  const yearImportMutation = useMutationWithToast(
+    (data: { account_id: number; year: number; tickers?: string[]; preview_only?: boolean }) =>
       dividendsApi.yearImport(data),
-    onSuccess: (response) => {
-      invalidateAll();
-      setShowDividendImport(false);
-      setYearPreviewData(null);
-      const r = response.data;
-      let desc = `${r.summary.imported_count}개 배당금 가져오기 완료`;
-      if (r.summary.skipped_count > 0) desc += ` (중복 ${r.summary.skipped_count}개 건너뜀)`;
-      toast({ title: '배당 가져오기 완료', description: desc, variant: 'success' });
+    {
+      errorMessage: '배당 가져오기 실패',
+      onSuccess: (response) => {
+        invalidate.afterDividendChange();
+        setShowDividendImport(false);
+        setYearPreviewData(null);
+        const r = response.data;
+        let desc = `${r.summary.imported_count}개 배당금 가져오기 완료`;
+        if (r.summary.skipped_count > 0) desc += ` (중복 ${r.summary.skipped_count}개 건너뜀)`;
+        toast({ title: '배당 가져오기 완료', description: desc, variant: 'success' });
+      },
     },
-    onError: (err: ApiLikeError) => {
-      toast({
-        title: '배당 가져오기 실패',
-        description: err.response?.data?.detail || err.message,
-        variant: 'destructive',
-      });
-    },
-  });
+  );
 
   // --- Handlers ---
   const handleCashSubmit = (e: React.FormEvent) => {

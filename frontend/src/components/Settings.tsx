@@ -16,6 +16,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { useToast } from '@/hooks/useToast';
+import { useInvalidateQueries } from '@/hooks/useInvalidateQueries';
+import { useMutationWithToast } from '@/hooks/useMutationWithToast';
 import {
   ChevronDown,
   Plus,
@@ -137,8 +139,8 @@ export default function Settings() {
 // Section 1 — Account Management
 // ===========================================================================
 function AccountSection() {
-  const queryClient = useQueryClient();
   const { toast } = useToast();
+  const invalidate = useInvalidateQueries();
 
   const [isCreating, setIsCreating] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -153,45 +155,43 @@ function AccountSection() {
     setFormData({ name: '', description: '', is_active: true, base_currency: 'USD' });
   };
 
-  const createMutation = useMutation({
-    mutationFn: (data: Omit<Account, 'id' | 'created_at' | 'updated_at'>) =>
-      accountsApi.create(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      resetForm();
-      setIsCreating(false);
-      toast({ title: '계정 생성 완료', description: '계정이 성공적으로 생성되었습니다.', variant: 'success' });
+  const createMutation = useMutationWithToast(
+    (data: Omit<Account, 'id' | 'created_at' | 'updated_at'>) => accountsApi.create(data),
+    {
+      errorMessage: '계정 생성 실패',
+      onSuccess: () => {
+        invalidate.afterAccountChange();
+        resetForm();
+        setIsCreating(false);
+        toast({ title: '계정 생성 완료', description: '계정이 성공적으로 생성되었습니다.', variant: 'success' });
+      },
     },
-    onError: (err: any) => {
-      toast({ title: '계정 생성 실패', description: err.message || '오류가 발생했습니다.', variant: 'destructive' });
-    },
-  });
+  );
 
-  const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: Partial<Account> }) =>
-      accountsApi.update(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      setEditingId(null);
-      resetForm();
-      setIsCreating(false);
-      toast({ title: '계정 수정 완료', description: '계정이 성공적으로 수정되었습니다.', variant: 'success' });
+  const updateMutation = useMutationWithToast(
+    ({ id, data }: { id: number; data: Partial<Account> }) => accountsApi.update(id, data),
+    {
+      errorMessage: '계정 수정 실패',
+      onSuccess: () => {
+        invalidate.afterAccountChange();
+        setEditingId(null);
+        resetForm();
+        setIsCreating(false);
+        toast({ title: '계정 수정 완료', description: '계정이 성공적으로 수정되었습니다.', variant: 'success' });
+      },
     },
-    onError: (err: any) => {
-      toast({ title: '계정 수정 실패', description: err.message || '오류가 발생했습니다.', variant: 'destructive' });
-    },
-  });
+  );
 
-  const deleteMutation = useMutation({
-    mutationFn: (id: number) => accountsApi.delete(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      toast({ title: '계정 삭제 완료', description: '계정이 삭제되었습니다.', variant: 'success' });
+  const deleteMutation = useMutationWithToast(
+    (id: number) => accountsApi.delete(id),
+    {
+      errorMessage: '계정 삭제 실패',
+      onSuccess: () => {
+        invalidate.afterAccountChange();
+        toast({ title: '계정 삭제 완료', description: '계정이 삭제되었습니다.', variant: 'success' });
+      },
     },
-    onError: (err: any) => {
-      toast({ title: '계정 삭제 실패', description: err.message || '오류가 발생했습니다.', variant: 'destructive' });
-    },
-  });
+  );
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -363,8 +363,8 @@ function AccountSection() {
 // Section 2 — Stock Splits
 // ===========================================================================
 function SplitSection() {
-  const queryClient = useQueryClient();
   const { toast } = useToast();
+  const invalidate = useInvalidateQueries();
 
   const [formData, setFormData] = useState({
     ticker: '',
@@ -415,8 +415,8 @@ function SplitSection() {
     }
   };
 
-  const createSplitMutation = useMutation({
-    mutationFn: (apply: boolean) =>
+  const createSplitMutation = useMutationWithToast(
+    (apply: boolean) =>
       splitsApi.create(
         {
           ticker: formData.ticker.toUpperCase(),
@@ -427,40 +427,34 @@ function SplitSection() {
         },
         apply,
       ),
-    onSuccess: (_resp, apply) => {
-      queryClient.invalidateQueries({ queryKey: ['stock-splits'] });
-      queryClient.invalidateQueries({ queryKey: ['positions'] });
-      queryClient.invalidateQueries({ queryKey: ['trades'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      toast({
-        title: apply ? '분할/병합 적용 완료' : '분할/병합 등록 완료',
-        description: apply
-          ? '거래 내역이 성공적으로 조정되었습니다.'
-          : '등록되었습니다. 목록에서 "적용" 버튼으로 실행하세요.',
-        variant: 'success',
-      });
-      setFormData({ ticker: '', split_date: new Date().toISOString().split('T')[0], ratio_from: '', ratio_to: '', note: '' });
-      setShowPreview(false);
-      setPreviewData(null);
+    {
+      errorMessage: '분할/병합 실패',
+      onSuccess: (_resp, apply) => {
+        invalidate.afterSplitApplied();
+        toast({
+          title: apply ? '분할/병합 적용 완료' : '분할/병합 등록 완료',
+          description: apply
+            ? '거래 내역이 성공적으로 조정되었습니다.'
+            : '등록되었습니다. 목록에서 "적용" 버튼으로 실행하세요.',
+          variant: 'success',
+        });
+        setFormData({ ticker: '', split_date: new Date().toISOString().split('T')[0], ratio_from: '', ratio_to: '', note: '' });
+        setShowPreview(false);
+        setPreviewData(null);
+      },
     },
-    onError: (err: any) => {
-      toast({ title: '분할/병합 실패', description: err.message || '오류가 발생했습니다.', variant: 'destructive' });
-    },
-  });
+  );
 
-  const applySplitMutation = useMutation({
-    mutationFn: (splitId: number) => splitsApi.apply(splitId, true),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['stock-splits'] });
-      queryClient.invalidateQueries({ queryKey: ['positions'] });
-      queryClient.invalidateQueries({ queryKey: ['trades'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      toast({ title: '적용 완료', description: '분할/병합이 성공적으로 적용되었습니다.', variant: 'success' });
+  const applySplitMutation = useMutationWithToast(
+    (splitId: number) => splitsApi.apply(splitId, true),
+    {
+      errorMessage: '적용 실패',
+      onSuccess: () => {
+        invalidate.afterSplitApplied();
+        toast({ title: '적용 완료', description: '분할/병합이 성공적으로 적용되었습니다.', variant: 'success' });
+      },
     },
-    onError: (err: any) => {
-      toast({ title: '적용 실패', description: err.message || '오류가 발생했습니다.', variant: 'destructive' });
-    },
-  });
+  );
 
   const handleCreateAndApply = () => {
     if (!validateForm()) return;

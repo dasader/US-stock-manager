@@ -52,16 +52,16 @@ def test_get_existing_trade_hashes_no_full_objects_loaded():
     )
 
 
-from app.services.scheduler_service import _group_trades_by_account
+from app.services.snapshot_builder import group_trades_by_account
 
 
 def test_group_trades_by_account_empty():
-    assert _group_trades_by_account([]) == {}
+    assert group_trades_by_account([]) == {}
 
 
 def test_group_trades_by_account_single():
     trades = [{"account_id": 1, "ticker": "AAPL", "shares": 10}]
-    result = _group_trades_by_account(trades)
+    result = group_trades_by_account(trades)
     assert result == {1: [{"account_id": 1, "ticker": "AAPL", "shares": 10}]}
 
 
@@ -71,7 +71,7 @@ def test_group_trades_by_account_multiple_accounts():
         {"account_id": 2, "ticker": "MSFT", "shares": 5},
         {"account_id": 1, "ticker": "GOOG", "shares": 3},
     ]
-    result = _group_trades_by_account(trades)
+    result = group_trades_by_account(trades)
     assert len(result[1]) == 2
     assert len(result[2]) == 1
 

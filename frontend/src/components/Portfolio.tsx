@@ -200,7 +200,7 @@ export default function Portfolio({ accountId }: PortfolioProps) {
   // -------------------------------------------------------------------------
 
   const { data: summary, refetch: refetchSummary } = useQuery({
-    queryKey: ['portfolio-summary', accountId],
+    queryKey: ['dashboard-summary', accountId],
     queryFn: () =>
       dashboardApi
         .getSummary({ account_id: accountId ?? undefined, include_account_summaries: accountId === null })
@@ -246,7 +246,15 @@ export default function Portfolio({ accountId }: PortfolioProps) {
   const { data: bgStatus } = useQuery({
     queryKey: ['background-loading-status'],
     queryFn: () => backgroundApi.getPriceLoadingStatus().then((r) => r.data),
-    ...QUERY_CONFIG.REALTIME,
+    staleTime: 2_000,
+    // 가격 로딩이 진행 중일 때만 2초로 빠르게 폴링하고, 유휴 상태(completed==total)에선
+    // 15초로 낮춰 다음 백그라운드 사이클만 감지한다. 기존 무조건 2초 폴링은 진행바가
+    // 숨겨진 평상시에도 분당 30요청을 낭비했다.
+    refetchInterval: (query) => {
+      const d = query.state.data as { total?: number; completed?: number } | undefined;
+      const loading = !!d && (d.total ?? 0) > 0 && (d.completed ?? 0) < (d.total ?? 0);
+      return loading ? 2_000 : 15_000;
+    },
   });
 
   useEffect(() => {
