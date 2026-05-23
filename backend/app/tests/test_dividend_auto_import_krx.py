@@ -93,6 +93,8 @@ def test_auto_import_krx_calls_krw_tax(mock_crud, mock_krx, mock_tax):
         }
     ]
     mock_crud.check_dividend_exists.return_value = False
+    # 보유수량 계산은 crud.shares_held_at로 추출됨 (crud 전체가 mock이므로 반환값 지정)
+    mock_crud.shares_held_at.return_value = 10.0
 
     # apply_withholding_tax 가 호출될 때 실제 계산값을 반환하도록 설정
     mock_tax.return_value = (10000.0, 1540.0, 8460.0)

@@ -2,6 +2,7 @@ from pydantic import BaseModel, Field, field_validator
 from datetime import date, datetime
 from typing import Optional, List, Dict, Any
 from decimal import Decimal
+from .enums import Currency, Side, TransactionType, SplitType
 
 
 class AccountBase(BaseModel):
@@ -9,7 +10,7 @@ class AccountBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     description: Optional[str] = None
     is_active: bool = True
-    base_currency: str = Field(default="USD", pattern="^(USD|KRW)$")
+    base_currency: Currency = Currency.USD
 
 
 class AccountCreate(AccountBase):
@@ -22,7 +23,7 @@ class AccountUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=100)
     description: Optional[str] = None
     is_active: Optional[bool] = None
-    base_currency: Optional[str] = Field(None, pattern="^(USD|KRW)$")
+    base_currency: Optional[Currency] = None
 
 
 class AccountResponse(AccountBase):
@@ -59,7 +60,7 @@ class AccountSummary(BaseModel):
 class TradeBase(BaseModel):
     account_id: int = Field(..., gt=0)
     ticker: str = Field(..., min_length=1, max_length=20)
-    side: str = Field(..., pattern="^(BUY|SELL)$")
+    side: Side = Field(...)
     shares: float = Field(..., gt=0)
     price_usd: float = Field(..., gt=0)
     trade_date: date
@@ -78,7 +79,7 @@ class TradeCreate(TradeBase):
 class TradeUpdate(BaseModel):
     account_id: Optional[int] = None
     ticker: Optional[str] = None
-    side: Optional[str] = None
+    side: Optional[Side] = None
     shares: Optional[float] = None
     price_usd: Optional[float] = None
     trade_date: Optional[date] = None
@@ -111,7 +112,7 @@ class Position(BaseModel):
     holding_days: Optional[int] = None
     day_change_pl_usd: Optional[float] = None  # 전일 대비 손익 변화
     day_change_pl_percent: Optional[float] = None  # 전일 대비 손익 변화율 (%)
-    previous_close_price: Optional[float] = None  # 전일 종가 (Finnhub Quote API)
+    previous_close_price: Optional[float] = None  # 전일 종가 (yfinance previous_close)
     realized_pl_usd: Optional[float] = None  # 실현 손익
     currency: str = "USD"  # 계정 기준 통화 (USD 또는 KRW)
     longName: Optional[str] = None  # 종목 한국어명 (KRX 종목)
@@ -218,7 +219,7 @@ class CashBase(BaseModel):
     """현금 기본 스키마"""
     account_id: int = Field(..., gt=0)
     amount_usd: float
-    transaction_type: str = Field(..., pattern="^(DEPOSIT|WITHDRAW|BUY|SELL|DIVIDEND)$")
+    transaction_type: TransactionType = Field(...)
     transaction_date: date
     note: Optional[str] = None
 
@@ -232,7 +233,7 @@ class CashUpdate(BaseModel):
     """현금 수정"""
     account_id: Optional[int] = None
     amount_usd: Optional[float] = None
-    transaction_type: Optional[str] = Field(None, pattern="^(DEPOSIT|WITHDRAW|BUY|SELL|DIVIDEND)$")
+    transaction_type: Optional[TransactionType] = None
     transaction_date: Optional[date] = None
     note: Optional[str] = None
 
@@ -649,7 +650,7 @@ class StockSplitCreate(StockSplitBase):
 class StockSplitResponse(StockSplitBase):
     """주식 분할/병합 응답"""
     id: int
-    split_type: str  # "SPLIT" 또는 "REVERSE_SPLIT"
+    split_type: SplitType  # SPLIT 또는 REVERSE_SPLIT
     applied_at: Optional[datetime] = None
     trades_affected: Optional[int] = None
     accounts_affected: Optional[int] = None
@@ -666,7 +667,7 @@ class StockSplitPreview(BaseModel):
     split_date: date
     ratio_from: float
     ratio_to: float
-    split_type: str
+    split_type: SplitType
     trades_count: int  # 영향받을 거래 수
     accounts_count: int  # 영향받을 계정 수
     accounts: List[Dict[str, Any]]  # 영향받을 계정 목록

@@ -11,7 +11,7 @@ interface MutationWithToastOptions<TData, TVariables>
   extends Omit<UseMutationOptions<TData, ApiError, TVariables>, 'mutationFn' | 'onError' | 'onSuccess'> {
   successMessage?: string;
   errorMessage?: string;
-  onSuccess?: (data: TData) => void;
+  onSuccess?: (data: TData, variables: TVariables) => void;
   onError?: (error: ApiError, variables: TVariables, context: unknown) => void;
 }
 
@@ -34,11 +34,11 @@ export function useMutationWithToast<TData, TVariables>(
 
   return useMutation<TData, ApiError, TVariables>({
     mutationFn,
-    onSuccess: (data, _variables, _context) => {
+    onSuccess: (data, variables, _context) => {
       if (successMessage) {
         toast({ title: successMessage });
       }
-      onSuccess?.(data);
+      onSuccess?.(data, variables);
     },
     onError: (error, variables, context) => {
       toast({

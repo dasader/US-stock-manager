@@ -17,9 +17,6 @@ class IDMapping:
         self.account_map: Dict[int, int] = {}  # old_id -> new_id
         self.trade_map: Dict[int, int] = {}  # old_id -> new_id
         self.dividend_map: Dict[int, int] = {}  # old_id -> new_id
-        self.realized_pl_map: Dict[int, int] = {}  # old_id -> new_id
-        self.cash_map: Dict[int, int] = {}  # old_id -> new_id
-        self.snapshot_map: Dict[int, int] = {}  # old_id -> new_id
     
     def get_account_id(self, old_id: int) -> Optional[int]:
         """계정 ID 매핑 조회"""
@@ -34,16 +31,6 @@ class IDMapping:
         return self.dividend_map.get(old_id)
 
 
-def _parse_date(date_str: Optional[str]) -> Optional[datetime]:
-    """날짜 문자열을 datetime으로 변환"""
-    if not date_str:
-        return None
-    try:
-        return datetime.fromisoformat(date_str.replace('Z', '+00:00'))
-    except:
-        return None
-
-
 def _parse_date_only(date_str: Optional[str]) -> Optional[date]:
     """날짜 문자열을 date로 변환 (YYYY-MM-DD 형식)"""
     if not date_str:
@@ -53,7 +40,7 @@ def _parse_date_only(date_str: Optional[str]) -> Optional[date]:
         # ISO 형식 (YYYY-MM-DD 또는 YYYY-MM-DDTHH:MM:SS)에서 날짜 부분만 추출
         date_part = date_str.split('T')[0]
         return date_type.fromisoformat(date_part)
-    except:
+    except (ValueError, TypeError):
         return None
 
 
@@ -193,6 +180,7 @@ def restore_backup(
                 account_create = schemas.AccountCreate(
                     name=name,
                     description=backup_acc.get("description"),
+                    base_currency=backup_acc.get("base_currency", "USD"),
                     is_active=backup_acc.get("is_active", True)
                 )
                 new_acc = crud.create_account(db, account_create)

@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { tradesApi, accountsApi } from '@/services/api';
 import {
   Modal,
@@ -13,6 +13,8 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Upload, Download } from 'lucide-react';
 import { useToast } from '@/hooks/useToast';
+import { useInvalidateQueries } from '@/hooks/useInvalidateQueries';
+import { useMutationWithToast } from '@/hooks/useMutationWithToast';
 
 interface CsvManagementModalProps {
   isOpen: boolean;
@@ -34,8 +36,8 @@ export default function CsvManagementModal({
   filters = {},
   onImportSuccess,
 }: CsvManagementModalProps) {
-  const queryClient = useQueryClient();
   const { toast } = useToast();
+  const invalidate = useInvalidateQueries();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importMode, setImportMode] = useState<'append' | 'replace' | 'merge'>('append');
   const [defaultAccountId, setDefaultAccountId] = useState<number | undefined>(undefined);
@@ -50,56 +52,30 @@ export default function CsvManagementModal({
     },
   });
 
-  // CSV 임포트 mutation
-  const importCSVMutation = useMutation({
-    mutationFn: (file: File) => tradesApi.importCSV(file, importMode, defaultAccountId),
-    onSuccess: (response) => {
-      queryClient.invalidateQueries({ queryKey: ['trades'] });
-      queryClient.invalidateQueries({ queryKey: ['positions'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['cash-transactions'] });
-      queryClient.invalidateQueries({ queryKey: ['cash-summary'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
+  // CSV 임포트 mutation — 거래/현금/계정 변경을 한 번에 무효화 (afterCsvImport)
+  const importCSVMutation = useMutationWithToast(
+    (file: File) => tradesApi.importCSV(file, importMode, defaultAccountId),
+    {
+      errorMessage: 'CSV 임포트 실패',
+      onSuccess: (response) => {
+        invalidate.afterCsvImport();
 
-      let message = `CSV 임포트 완료:\n성공: ${response.data.success}건\n실패: ${response.data.failed}건`;
+        let message = `CSV 임포트 완료:\n성공: ${response.data.success}건\n실패: ${response.data.failed}건`;
+        if (response.data.created_accounts && response.data.created_accounts.length > 0) {
+          message += `\n\n✨ 자동 생성된 계정:\n${response.data.created_accounts.join(', ')}`;
+        }
 
-      if (response.data.created_accounts && response.data.created_accounts.length > 0) {
-        message += `\n\n✨ 자동 생성된 계정:\n${response.data.created_accounts.join(', ')}`;
-      }
+        toast({ title: 'CSV 임포트 완료', description: message, variant: 'default' });
 
-      toast({
-        title: 'CSV 임포트 완료',
-        description: message,
-        variant: 'default',
-      });
+        if (fileInputRef.current) {
+          fileInputRef.current.value = '';
+        }
 
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-
-      onImportSuccess?.();
-      onClose();
+        onImportSuccess?.();
+        onClose();
+      },
     },
-    onError: (error: any) => {
-      console.error('CSV Import Error:', error);
-      const errorDetail = error.response?.data?.detail;
-      let errorMessage = 'CSV 임포트 실패';
-
-      if (typeof errorDetail === 'string') {
-        errorMessage += `: ${errorDetail}`;
-      } else if (typeof errorDetail === 'object' && errorDetail.message) {
-        errorMessage += `: ${errorDetail.message}`;
-      } else if (error.message) {
-        errorMessage += `: ${error.message}`;
-      }
-
-      toast({
-        title: 'CSV 임포트 실패',
-        description: errorMessage,
-        variant: 'destructive',
-      });
-    },
-  });
+  );
 
   // CSV 다운로드
   const handleExportCSV = async () => {

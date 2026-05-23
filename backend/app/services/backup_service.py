@@ -35,6 +35,7 @@ def create_backup(
                 "id": acc.id,
                 "name": acc.name,
                 "description": acc.description,
+                "base_currency": acc.base_currency,
                 "is_active": acc.is_active,
                 "created_at": acc.created_at.isoformat() if acc.created_at else None,
                 "updated_at": acc.updated_at.isoformat() if acc.updated_at else None,

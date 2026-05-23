@@ -5,11 +5,25 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+// Intl.NumberFormat은 생성 비용이 있어 (locale, options) 조합별로 캐시한다.
+// 테이블 셀마다 새 포매터를 생성하던 비용 제거 — 출력은 동일.
+const numberFormatCache = new Map<string, Intl.NumberFormat>();
+
+function getNumberFormat(locale: string, options: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = locale + JSON.stringify(options);
+  let fmt = numberFormatCache.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(locale, options);
+    numberFormatCache.set(key, fmt);
+  }
+  return fmt;
+}
+
 export function formatCurrencyInt(value: number | null | undefined, currency: 'USD' | 'KRW' = 'USD'): string {
   if (value === null || value === undefined || isNaN(value)) {
     return currency === 'USD' ? '$0' : '₩0';
   }
-  return new Intl.NumberFormat(currency === 'USD' ? 'en-US' : 'ko-KR', {
+  return getNumberFormat(currency === 'USD' ? 'en-US' : 'ko-KR', {
     style: 'currency',
     currency,
     minimumFractionDigits: 0,
@@ -24,14 +38,14 @@ export function formatCurrency(value: number | null | undefined, currency: 'USD'
   }
 
   if (currency === 'USD') {
-    return new Intl.NumberFormat('en-US', {
+    return getNumberFormat('en-US', {
       style: 'currency',
       currency: 'USD',
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     }).format(value);
   } else {
-    return new Intl.NumberFormat('ko-KR', {
+    return getNumberFormat('ko-KR', {
       style: 'currency',
       currency: 'KRW',
       minimumFractionDigits: 0,
@@ -53,7 +67,7 @@ export function formatNumber(value: number | null | undefined, decimals = 2): st
   if (value === null || value === undefined || isNaN(value)) {
     return '0';
   }
-  return new Intl.NumberFormat('en-US', {
+  return getNumberFormat('en-US', {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(value);

@@ -2,9 +2,12 @@
 FIFO 포지션 엔진
 매수/매도 거래를 FIFO 방식으로 매칭하여 실현/미실현 손익을 계산합니다.
 """
+import logging
 from typing import List, Dict, Tuple, Optional
 from collections import deque
 from datetime import date, datetime
+
+logger = logging.getLogger(__name__)
 
 
 class Lot:
@@ -261,7 +264,7 @@ class PositionEngine:
                     self.all_realized_pl.append(realized_info)
                 except ValueError as e:
                     # 매도 수량 초과 등의 오류 처리
-                    print(f"Error processing sell trade {trade['id']}: {e}")
+                    logger.warning("Error processing sell trade %s: %s", trade['id'], e)
                     continue
 
     def get_position(self, ticker: str) -> Optional[Position]:

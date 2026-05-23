@@ -3,6 +3,7 @@
 """
 import asyncio
 import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Callable
 import threading
@@ -118,27 +119,36 @@ class BackgroundPriceService:
                     'estimated_completion': None
                 }
 
-            for i, ticker in enumerate(tickers_to_update):
-                if not self.is_running:
-                    break
-                with self._lock:
-                    self.loading_status['current_ticker'] = ticker
-                    self.loading_status['completed'] = i
-                try:
-                    price_data = price_service.get_price(ticker)
-                    if price_data:
-                        self.price_cache[ticker] = price_data
-                        self._last_ticker_update[ticker] = time.time()
-                        with self._lock:
-                            self.loading_status['completed'] = i + 1
-                    else:
+            # 종목 가격을 병렬로 조회 (직렬 루프 → ThreadPoolExecutor).
+            # 완료되는 대로 진행률(completed)을 갱신해 진행바 동작은 유지한다.
+            # 가격 캐시 쓰기는 이 워커 스레드에서만 수행되어 경쟁이 없다.
+            completed = 0
+            max_workers = min(8, len(tickers_to_update))
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                future_to_ticker = {
+                    executor.submit(price_service.get_price, t): t for t in tickers_to_update
+                }
+                for future in as_completed(future_to_ticker):
+                    if not self.is_running:
+                        break
+                    ticker = future_to_ticker[future]
+                    try:
+                        price_data = future.result()
+                        if price_data:
+                            self.price_cache[ticker] = price_data
+                            self._last_ticker_update[ticker] = time.time()
+                        else:
+                            with self._lock:
+                                self.loading_status['failed'] += 1
+                    except Exception as e:
+                        logger.warning("Failed to load price for %s: %s", ticker, e)
                         with self._lock:
                             self.loading_status['failed'] += 1
-                except Exception as e:
-                    logger.warning("Failed to load price for %s: %s", ticker, e)
+                    completed += 1
                     with self._lock:
-                        self.loading_status['failed'] += 1
-                self._notify_callbacks()
+                        self.loading_status['current_ticker'] = ticker
+                        self.loading_status['completed'] = completed
+                    self._notify_callbacks()
             
             # 완료 상태 업데이트
             with self._lock:

@@ -41,8 +41,7 @@ def get_cash_list(
 @router.get("/balance/", response_model=schemas.CashSummary)
 async def get_cash_summary(account_id: Optional[int] = None, db: Session = Depends(get_db)):
     """현금 잔액 및 요약 조회"""
-    fx_data = await fx_service.get_rate("USD", "KRW")
-    fx_rate = fx_data['rate'] if fx_data else 1350.0
+    fx_rate = await fx_service.get_usd_krw_rate()
 
     balance = crud.get_cash_balance(db, account_id, fx_rate_krw=fx_rate)
     balance_krw = balance * fx_rate

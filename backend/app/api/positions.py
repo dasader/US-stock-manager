@@ -35,7 +35,8 @@ def get_positions(
     positions = engine.get_all_positions(include_closed=include_closed)
     
     trades_by_ticker = {t['ticker']: t for t in trades}
-    account_currency_map: dict = {}
+    # 계정 통화 맵을 1회 조회로 미리 로드 (루프 내 계정별 개별 get_account 쿼리 제거)
+    account_currency_map = {a.id: a.base_currency for a in crud.get_accounts(db)}
 
     price_data = price_aggregator.get_prices_for_positions(positions)
     positions = price_aggregator.apply_prices_to_positions(positions, price_data)
@@ -46,11 +47,7 @@ def get_positions(
         matching_trade = trades_by_ticker.get(ticker)
         position['account_id'] = matching_trade['account_id'] if matching_trade else (account_id or 0)
 
-        acc_id = position['account_id']
-        if acc_id not in account_currency_map:
-            acc = crud.get_account(db, acc_id)
-            account_currency_map[acc_id] = acc.base_currency if acc else "USD"
-        position['currency'] = account_currency_map[acc_id]
+        position['currency'] = account_currency_map.get(position['account_id'], "USD")
 
         if position['currency'] == 'KRW':
             info = stock_info_service.get_stock_info(ticker)

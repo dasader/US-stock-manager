@@ -32,8 +32,7 @@ async def analyze_portfolio(
     - 다양성 점수
     """
     # 환율 조회 (KRW 계정 포지션 환산용)
-    fx_data = await fx_service.get_rate("USD", "KRW")
-    fx_rate = fx_data['rate'] if fx_data else 1350.0
+    fx_rate = await fx_service.get_usd_krw_rate()
 
     # 1. 포지션 조회
     trades = crud.get_all_trades_for_calculation(db, account_id)
@@ -63,6 +62,9 @@ async def analyze_portfolio(
     # 모든 포지션의 티커 목록 수집
     position_tickers = [p['ticker'] for p in positions]
     logger.info(f"[ANALYSIS] 포지션 티커 수집: {len(position_tickers)} tickers")
+
+    # 섹터/산업 정보를 병렬로 미리 워밍 (콜드 캐시 시 종목별 직렬 .info 호출 제거)
+    stock_info_service.prefetch(position_tickers)
     
     # DB에서 현재 연도의 배당 데이터를 티커별로 집계하여 조회
     # account_id가 None이면 전체 계정, 아니면 해당 계정만 조회

@@ -704,24 +704,31 @@ def get_trade_statistics(
     loss_sells = 0
     
     for acc_id in accounts_to_process:
-        # 해당 계정의 모든 거래로 포지션 엔진 실행
+        # 해당 계정의 모든 거래로 포지션 엔진 실행 (FIFO 원가 산정에는 전체 이력이 필요)
         all_trades_for_account = crud.get_all_trades_for_calculation(db, acc_id)
         engine = PositionEngine()
         engine.process_trades(all_trades_for_account)
-        
+
+        # 매도 거래별(매도 1건당 1값) 실현손익 맵.
+        # 기존 코드는 position.total_realized_pl(종목 누적값)을 매도행마다 더해
+        # 동일 종목 다중 매도 시 중복 합산되는 버그가 있었음 → 매도건별 pl_usd 사용.
+        pl_by_sell_trade_id = {
+            r['trade_id_sell_ref']: r['pl_usd']
+            for r in engine.get_all_realized_pl_history()
+        }
+
         # 필터링된 매도 거래만 처리
         filtered_sell_trades = [t for t in trades if t.side == 'SELL' and t.account_id == acc_id]
-        
+
         for sell_trade in filtered_sell_trades:
-            # 매도 시점까지의 실현 손익 조회
-            position = engine.get_position(sell_trade.ticker)
-            if position:
-                realized = position.total_realized_pl
-                if realized > 0:
-                    profitable_sells += 1
-                elif realized < 0:
-                    loss_sells += 1
-                total_realized_pl += realized
+            realized = pl_by_sell_trade_id.get(sell_trade.id)
+            if realized is None:
+                continue
+            if realized > 0:
+                profitable_sells += 1
+            elif realized < 0:
+                loss_sells += 1
+            total_realized_pl += realized
     
     avg_realized_pl = total_realized_pl / len(sell_trades) if sell_trades else 0.0
     win_rate = (profitable_sells / len(sell_trades) * 100) if sell_trades else 0.0

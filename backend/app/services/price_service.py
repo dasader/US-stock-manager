@@ -35,7 +35,7 @@ class PriceService:
         # 이하 기존 US/yfinance 로직
         if ticker in self.cache:
             cached_data = self.cache[ticker]
-            cache_age = (datetime.now() - cached_data['timestamp']).seconds
+            cache_age = (datetime.now() - cached_data['timestamp']).total_seconds()
 
             if cache_age < self.cache_duration and cached_data.get('previous_close') is not None:
                 return {
@@ -119,7 +119,7 @@ class PriceService:
         # 캐시 확인
         if ticker in self.cache:
             cached_data = self.cache[ticker]
-            cache_age = (datetime.now() - cached_data['timestamp']).seconds
+            cache_age = (datetime.now() - cached_data['timestamp']).total_seconds()
             if cache_age < self.cache_duration:
                 return {
                     "ticker": ticker,
@@ -192,7 +192,7 @@ class PriceService:
         # 검증 캐시 확인
         if ticker in self.validation_cache:
             cached_data = self.validation_cache[ticker]
-            if (datetime.now() - cached_data['timestamp']).seconds < self.validation_cache_duration:
+            if (datetime.now() - cached_data['timestamp']).total_seconds() < self.validation_cache_duration:
                 return cached_data['result']
 
         # KRX ticker: 6자리 숫자 또는 GOLD
