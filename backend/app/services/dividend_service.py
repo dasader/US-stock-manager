@@ -4,6 +4,7 @@
 import logging
 from datetime import date, datetime, timedelta
 from typing import Optional, List, Dict
+import pandas as pd
 import yfinance as yf
 from ..core.exceptions import ExternalServiceError
 
@@ -50,7 +51,16 @@ class DividendService:
             except Exception as e:
                 logger.error(f"[DIVIDEND] {ticker} yfinance API 호출 실패: {e}")
                 raise ExternalServiceError(f"yfinance API 호출 실패: {str(e)}")
-            
+
+            # yfinance 버전에 따라 dividends가 단일 'Dividends' 컬럼 DataFrame으로
+            # 반환될 수 있음 → Series로 정규화 (아니면 items()가 컬럼명을 순회해
+            # 'Invalid isoformat string: Dividends' 파싱 오류 발생).
+            if isinstance(dividends, pd.DataFrame):
+                if dividends.empty:
+                    return []
+                col = 'Dividends' if 'Dividends' in dividends.columns else dividends.columns[0]
+                dividends = dividends[col]
+
             if dividends is None:
                 logger.warning(f"[DIVIDEND] {ticker}: 배당 데이터가 None입니다 (티커 정보 없을 수 있음)")
                 return []
