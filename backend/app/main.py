@@ -1,8 +1,9 @@
 """
 FastAPI 메인 애플리케이션
 """
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
 import os
 import logging
@@ -34,6 +35,13 @@ from .migrations import ensure_base_currency_column, add_composite_indexes
 from .api import trades, positions, prices, fx, dashboard, health, background, cash, accounts, snapshots, dividends, analysis, backup, splits, market, krx as krx_api
 from .services.background_price_service import background_price_service
 from .services.scheduler_service import snapshot_scheduler
+from .core.exceptions import (
+    StockManagerException,
+    ValidationError,
+    NotFoundError,
+    BusinessLogicError,
+    ExternalServiceError,
+)
 
 # 데이터베이스 초기화
 init_db()
@@ -91,6 +99,33 @@ app = FastAPI(
     version="1.1.0",
     lifespan=lifespan
 )
+
+
+# 도메인 예외 → HTTP 상태/JSON 매핑 (core/exceptions 예외 계층 활성화).
+# 이전에는 핸들러가 없어 raise된 ExternalServiceError 등이 raw 500으로 노출됐다.
+_DOMAIN_EXCEPTION_STATUS = [
+    (ValidationError, 400),
+    (NotFoundError, 404),
+    (BusinessLogicError, 422),
+    (ExternalServiceError, 503),
+]
+
+
+@app.exception_handler(StockManagerException)
+async def stock_manager_exception_handler(request: Request, exc: StockManagerException):
+    """StockManagerException 계층을 적절한 HTTP 응답으로 변환.
+
+    detail 형식은 create_http_exception과 동일한 {message, error_code}로 맞춰
+    프론트엔드 ApiError 정규화와 일관성을 유지한다.
+    """
+    status_code = next(
+        (code for cls, code in _DOMAIN_EXCEPTION_STATUS if isinstance(exc, cls)), 500
+    )
+    logger.warning("[DOMAIN-EXC] %s (%s): %s", type(exc).__name__, status_code, exc.message)
+    return JSONResponse(
+        status_code=status_code,
+        content={"detail": {"message": exc.message, "error_code": exc.error_code}},
+    )
 
 # CORS 설정
 # docker-compose.yml의 CORS_ORIGINS 환경변수에서 값을 읽음
