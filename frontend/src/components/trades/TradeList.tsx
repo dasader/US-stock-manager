@@ -44,6 +44,8 @@ interface TradeListProps {
   allAccounts: Account[] | undefined;
   getCur: (accountId: number) => Currency;
   getAccountName: (id: number) => string;
+  toDisplay: (amount: number, sourceCurrency: Currency) => number;
+  displayCurrency: Currency;
 }
 
 export default function TradeList({
@@ -71,6 +73,8 @@ export default function TradeList({
   allAccounts,
   getCur,
   getAccountName,
+  toDisplay,
+  displayCurrency,
 }: TradeListProps) {
   return (
     <Card className="border-border/50 bg-card/80 backdrop-blur-sm overflow-hidden">
@@ -223,13 +227,13 @@ export default function TradeList({
                         <div className="flex-1 min-w-0">
                           <span className="text-sm font-numeric text-muted-foreground">
                             {formatNumber(trade.shares, trade.shares % 1 === 0 ? 0 : 4)} x{' '}
-                            {formatCurrency(trade.price_usd, getCur(trade.account_id))}
+                            {formatCurrency(toDisplay(trade.price_usd, getCur(trade.account_id)), displayCurrency)}
                           </span>
                         </div>
 
                         {/* Total amount */}
                         <span className="text-sm font-semibold font-numeric text-foreground shrink-0">
-                          {formatCurrency(trade.shares * trade.price_usd, getCur(trade.account_id))}
+                          {formatCurrency(toDisplay(trade.shares * trade.price_usd, getCur(trade.account_id)), displayCurrency)}
                         </span>
 
                         {/* Note indicator */}

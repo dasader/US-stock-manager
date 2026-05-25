@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/useToast';
 import { useInvalidateQueries } from '@/hooks/useInvalidateQueries';
 import { useMutationWithToast } from '@/hooks/useMutationWithToast';
+import { useCurrencyConversion } from '@/hooks/useCurrencyConversion';
+import { DisplayCurrencyToggle } from './dashboard/DisplayCurrencyToggle';
 import CsvManagementModal from './CsvManagementModal';
 import TradeFilters from './trades/TradeFilters';
 import TradeList from './trades/TradeList';
@@ -20,6 +22,7 @@ interface TradesProps {
 export default function Trades({ accountId }: TradesProps) {
   const { toast } = useToast();
   const invalidate = useInvalidateQueries();
+  const { toDisplay, displayCurrency, setDisplayCurrency } = useCurrencyConversion();
 
   // --- State ---
   const [showPanel, setShowPanel] = useState(false);
@@ -304,6 +307,7 @@ export default function Trades({ accountId }: TradesProps) {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <h2 className="text-xl font-bold text-foreground tracking-tight">거래</h2>
         <div className="flex items-center gap-2">
+          <DisplayCurrencyToggle value={displayCurrency} onChange={setDisplayCurrency} />
           {selectedTrades.length > 0 && (
             <Button variant="destructive" size="sm" onClick={handleBulkDelete} disabled={bulkDeleteMutation.isPending}>
               <Trash2 className="h-4 w-4 mr-1.5" />
@@ -350,6 +354,8 @@ export default function Trades({ accountId }: TradesProps) {
         allAccounts={allAccounts}
         getCur={getCur}
         getAccountName={getAccountName}
+        toDisplay={toDisplay}
+        displayCurrency={displayCurrency}
       />
 
       {/* Slide Panel — Trade Form */}
