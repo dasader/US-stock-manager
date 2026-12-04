@@ -15,22 +15,18 @@ class StockManagerException(Exception):
 
 class ValidationError(StockManagerException):
     """유효성 검증 오류"""
-    pass
 
 
 class NotFoundError(StockManagerException):
     """리소스를 찾을 수 없음"""
-    pass
 
 
 class BusinessLogicError(StockManagerException):
     """비즈니스 로직 오류"""
-    pass
 
 
 class ExternalServiceError(StockManagerException):
     """외부 서비스 오류"""
-    pass
 
 
 def create_http_exception(
@@ -67,35 +63,5 @@ def validation_exception(message: str, error_code: Optional[str] = None) -> HTTP
         message,  # 메시지가 이미 충분히 설명적이므로 접두사 제거
         error_code
     )
-
-
-def business_logic_exception(message: str, error_code: Optional[str] = None) -> HTTPException:
-    """422 예외 생성 - 비즈니스 로직 오류"""
-    if error_code is None:
-        error_code = "BUSINESS_LOGIC_ERROR"
-    return create_http_exception(
-        422,
-        message,
-        error_code
-    )
-
-
-def external_service_exception(service: str, message: str, error_code: Optional[str] = None) -> HTTPException:
-    """503 예외 생성 - 외부 서비스 오류"""
-    if error_code is None:
-        error_code = "EXTERNAL_SERVICE_ERROR"
-    return create_http_exception(
-        503,
-        f"{service} 서비스에 일시적인 문제가 발생했습니다. 잠시 후 다시 시도해주세요. ({message})",
-        error_code
-    )
-
-
-
-
-
-
-
-
 
 

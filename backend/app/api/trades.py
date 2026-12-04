@@ -2,12 +2,11 @@
 거래 관련 API 엔드포인트
 """
 import logging
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session
 from sqlalchemy import distinct
 from typing import List, Optional
 from datetime import date, datetime
-from collections import Counter
 import csv
 import io
 
@@ -15,11 +14,8 @@ from .. import crud, schemas, models
 from ..database import get_db
 from ..core.exceptions import (
     not_found_exception, 
-    validation_exception, 
-    business_logic_exception,
-    external_service_exception
+    validation_exception
 )
-from ..services.position_engine import PositionEngine
 from ..services.market_resolver import validate_ticker_against_account
 
 logger = logging.getLogger(__name__)
@@ -185,17 +181,6 @@ def get_tickers(
     result = [t[0] for t in tickers]
     logger.debug(f"Returning {len(result)} tickers")
     return result
-
-
-@router.get("/{trade_id}", response_model=schemas.TradeResponse, include_in_schema=True)
-@router.get("/{trade_id}/", response_model=schemas.TradeResponse, include_in_schema=False)
-def get_trade(trade_id: int, db: Session = Depends(get_db)):
-    """거래 조회"""
-    trade = crud.get_trade(db, trade_id)
-    if not trade:
-        raise HTTPException(status_code=404, detail="거래를 찾을 수 없습니다.")
-    return trade
-
 
 @router.put("/{trade_id}", response_model=schemas.TradeResponse, include_in_schema=True)
 @router.put("/{trade_id}/", response_model=schemas.TradeResponse, include_in_schema=False)
@@ -619,140 +604,3 @@ def export_csv(
         media_type="text/csv",
         headers={"Content-Disposition": f"attachment; filename=trades.csv"}
     )
-
-
-@router.get("/statistics/", response_model=schemas.TradeStatistics)
-def get_trade_statistics(
-    account_id: Optional[int] = None,
-    ticker: Optional[str] = None,
-    start_date: Optional[date] = None,
-    end_date: Optional[date] = None,
-    db: Session = Depends(get_db)
-):
-    """
-    거래 통계 조회
-    
-    Returns:
-        - 총 거래 수, 매수/매도 횟수
-        - 평균 거래 금액
-        - 총 실현 손익
-        - 승률 (이익 매도 / 전체 매도)
-        - 가장 많이 거래한 종목
-    """
-    # 필터링된 거래 조회
-    trades = crud.get_trades(
-        db, 
-        account_id=account_id, 
-        ticker=ticker, 
-        start_date=start_date, 
-        end_date=end_date, 
-        limit=10000
-    )
-    
-    if not trades:
-        return schemas.TradeStatistics(
-            total_trades=0,
-            buy_trades=0,
-            sell_trades=0,
-            total_buy_amount_usd=0.0,
-            total_sell_amount_usd=0.0,
-            avg_buy_amount_usd=0.0,
-            avg_sell_amount_usd=0.0,
-            total_realized_pl_usd=0.0,
-            avg_realized_pl_usd=0.0,
-            win_rate=0.0,
-            profitable_sells=0,
-            loss_sells=0,
-            unique_tickers=0,
-            most_traded_ticker=None,
-            most_traded_count=0,
-            first_trade_date=None,
-            last_trade_date=None
-        )
-    
-    # 기본 통계
-    buy_trades = [t for t in trades if t.side == 'BUY']
-    sell_trades = [t for t in trades if t.side == 'SELL']
-    
-    total_buy_amount = sum(t.shares * t.price_usd for t in buy_trades)
-    total_sell_amount = sum(t.shares * t.price_usd for t in sell_trades)
-    
-    avg_buy_amount = total_buy_amount / len(buy_trades) if buy_trades else 0.0
-    avg_sell_amount = total_sell_amount / len(sell_trades) if sell_trades else 0.0
-    
-    # 날짜 범위
-    sorted_trades = sorted(trades, key=lambda t: t.trade_date)
-    first_trade_date = sorted_trades[0].trade_date if sorted_trades else None
-    last_trade_date = sorted_trades[-1].trade_date if sorted_trades else None
-    
-    # 티커별 거래 횟수
-    ticker_counts = Counter(t.ticker for t in trades)
-    most_traded = ticker_counts.most_common(1)
-    most_traded_ticker = most_traded[0][0] if most_traded else None
-    most_traded_count = most_traded[0][1] if most_traded else 0
-    
-    # 실현 손익 계산 (FIFO 기반)
-    # 계정별로 분리하여 계산
-    accounts_to_process = set()
-    if account_id:
-        accounts_to_process.add(account_id)
-    else:
-        accounts_to_process = set(t.account_id for t in trades)
-    
-    total_realized_pl = 0.0
-    profitable_sells = 0
-    loss_sells = 0
-    
-    for acc_id in accounts_to_process:
-        # 해당 계정의 모든 거래로 포지션 엔진 실행 (FIFO 원가 산정에는 전체 이력이 필요)
-        all_trades_for_account = crud.get_all_trades_for_calculation(db, acc_id)
-        engine = PositionEngine()
-        engine.process_trades(all_trades_for_account)
-
-        # 매도 거래별(매도 1건당 1값) 실현손익 맵.
-        # 기존 코드는 position.total_realized_pl(종목 누적값)을 매도행마다 더해
-        # 동일 종목 다중 매도 시 중복 합산되는 버그가 있었음 → 매도건별 pl_usd 사용.
-        pl_by_sell_trade_id = {
-            r['trade_id_sell_ref']: r['pl_usd']
-            for r in engine.get_all_realized_pl_history()
-        }
-
-        # 필터링된 매도 거래만 처리
-        filtered_sell_trades = [t for t in trades if t.side == 'SELL' and t.account_id == acc_id]
-
-        for sell_trade in filtered_sell_trades:
-            realized = pl_by_sell_trade_id.get(sell_trade.id)
-            if realized is None:
-                continue
-            if realized > 0:
-                profitable_sells += 1
-            elif realized < 0:
-                loss_sells += 1
-            total_realized_pl += realized
-    
-    avg_realized_pl = total_realized_pl / len(sell_trades) if sell_trades else 0.0
-    win_rate = (profitable_sells / len(sell_trades) * 100) if sell_trades else 0.0
-    
-    return schemas.TradeStatistics(
-        total_trades=len(trades),
-        buy_trades=len(buy_trades),
-        sell_trades=len(sell_trades),
-        total_buy_amount_usd=total_buy_amount,
-        total_sell_amount_usd=total_sell_amount,
-        avg_buy_amount_usd=avg_buy_amount,
-        avg_sell_amount_usd=avg_sell_amount,
-        total_realized_pl_usd=total_realized_pl,
-        avg_realized_pl_usd=avg_realized_pl,
-        win_rate=win_rate,
-        profitable_sells=profitable_sells,
-        loss_sells=loss_sells,
-        unique_tickers=len(ticker_counts),
-        most_traded_ticker=most_traded_ticker,
-        most_traded_count=most_traded_count,
-        first_trade_date=first_trade_date,
-        last_trade_date=last_trade_date
-    )
-
-
-
-

@@ -7,12 +7,10 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 from datetime import date
 
-from .. import crud, schemas, models
+from .. import crud, schemas
 from ..database import get_db
 from ..core.exceptions import (
-    not_found_exception,
-    validation_exception,
-    business_logic_exception
+    validation_exception
 )
 from ..services.position_engine import PositionEngine
 
@@ -158,17 +156,6 @@ def get_stock_splits(
     """분할/병합 목록 조회"""
     splits = crud.get_stock_splits(db, ticker=ticker, skip=skip, limit=limit)
     return splits
-
-
-@router.get("/{ticker}", response_model=List[schemas.StockSplitResponse])
-def get_stock_splits_by_ticker(
-    ticker: str,
-    db: Session = Depends(get_db)
-):
-    """특정 티커의 분할/병합 이벤트 조회"""
-    splits = crud.get_stock_splits(db, ticker=ticker, skip=0, limit=1000)
-    return splits
-
 
 @router.post("/{split_id}/apply")
 def apply_stock_split(

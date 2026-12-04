@@ -1,7 +1,6 @@
 from pydantic import BaseModel, Field, field_validator
 from datetime import date, datetime
 from typing import Optional, List, Dict, Any
-from decimal import Decimal
 from .enums import Currency, Side, TransactionType, SplitType
 
 
@@ -15,7 +14,6 @@ class AccountBase(BaseModel):
 
 class AccountCreate(AccountBase):
     """계정 생성"""
-    pass
 
 
 class AccountUpdate(BaseModel):
@@ -118,22 +116,6 @@ class Position(BaseModel):
     longName: Optional[str] = None  # 종목 한국어명 (KRX 종목)
 
 
-class RealizedPLResponse(BaseModel):
-    """실현 손익 응답"""
-    id: int
-    account_id: int
-    ticker: str
-    trade_id_sell_ref: int
-    shares: float
-    pl_usd: float
-    pl_per_share_usd: float
-    matched_lots_json: Optional[Dict[str, Any]] = None
-    created_at: datetime
-
-    class Config:
-        from_attributes = True
-
-
 class DashboardSummary(BaseModel):
     """대시보드 요약 (전체 계정)"""
     total_market_value_usd: float
@@ -170,14 +152,6 @@ class DashboardSummary(BaseModel):
     total_market_value_native_krw: float = 0.0   # KRW 계정의 시장가치 합계 (KRW)
     total_unrealized_pl_native_usd: float = 0.0  # USD 계정의 미실현손익 (USD)
     total_unrealized_pl_native_krw: float = 0.0  # KRW 계정의 미실현손익 (KRW)
-
-
-class PriceResponse(BaseModel):
-    """시세 응답"""
-    ticker: str
-    price_usd: float
-    as_of: datetime
-    cached: bool = False
 
 
 class FXRateResponse(BaseModel):
@@ -226,16 +200,6 @@ class CashBase(BaseModel):
 
 class CashCreate(CashBase):
     """현금 생성"""
-    pass
-
-
-class CashUpdate(BaseModel):
-    """현금 수정"""
-    account_id: Optional[int] = None
-    amount_usd: Optional[float] = None
-    transaction_type: Optional[TransactionType] = None
-    transaction_date: Optional[date] = None
-    note: Optional[str] = None
 
 
 class CashResponse(CashBase):
@@ -318,16 +282,6 @@ class DividendBase(BaseModel):
 
 class DividendCreate(DividendBase):
     """배당금 생성"""
-    pass
-
-
-class DividendUpdate(BaseModel):
-    """배당금 수정"""
-    account_id: Optional[int] = None
-    ticker: Optional[str] = None
-    amount_usd: Optional[float] = None
-    dividend_date: Optional[date] = None
-    note: Optional[str] = None
 
 
 class DividendResponse(DividendBase):
@@ -347,22 +301,6 @@ class DividendSummary(BaseModel):
     total_dividends_krw: float
     dividend_count: int
     tickers_with_dividends: int
-
-
-class DividendByTicker(BaseModel):
-    """티커별 배당금 집계"""
-    ticker: str
-    total_amount_usd: float
-    count: int
-    latest_date: Optional[date] = None
-
-
-class DividendAutoImportRequest(BaseModel):
-    """자동 배당금 가져오기 요청"""
-    account_id: int
-    ticker: str
-    start_date: Optional[date] = None
-    end_date: Optional[date] = None
 
 
 class DividendYearImportRequest(BaseModel):
@@ -386,36 +324,6 @@ class DividendYearImportResponse(BaseModel):
     """연도별 배당금 가져오기 응답"""
     preview_data: Optional[List[DividendPreviewItem]] = None
     summary: Dict[str, Any]
-
-
-class DividendImportHistory(BaseModel):
-    """배당 가져오기 히스토리"""
-    id: int
-    account_id: int
-    year: int
-    tickers_count: int
-    dividends_count: int
-    total_amount_usd: float
-    imported_count: int
-    skipped_count: int
-    created_at: datetime
-
-    class Config:
-        from_attributes = True
-
-
-# =====================================================================
-# Portfolio Analysis Schemas
-# =====================================================================
-
-class StockInfo(BaseModel):
-    """종목 정보"""
-    ticker: str
-    sector: str
-    industry: str
-    country: str
-    longName: str
-    shortName: str
 
 
 class SectorAllocation(BaseModel):
@@ -497,43 +405,6 @@ class PortfolioAnalysis(BaseModel):
 # Trade Statistics Schemas
 # =====================================================================
 
-class TradeStatistics(BaseModel):
-    """거래 통계"""
-    total_trades: int
-    buy_trades: int
-    sell_trades: int
-    
-    # 거래 금액
-    total_buy_amount_usd: float
-    total_sell_amount_usd: float
-    avg_buy_amount_usd: float
-    avg_sell_amount_usd: float
-    
-    # 실현 손익
-    total_realized_pl_usd: float
-    avg_realized_pl_usd: float
-    
-    # 승률 (이익 매도 / 전체 매도)
-    win_rate: float  # 0-100
-    profitable_sells: int
-    loss_sells: int
-    
-    # 티커별 통계
-    unique_tickers: int
-    most_traded_ticker: Optional[str] = None
-    most_traded_count: int = 0
-    
-    # 기간
-    first_trade_date: Optional[date] = None
-    last_trade_date: Optional[date] = None
-    
-    class Config:
-        from_attributes = True
-
-
-# =====================================================================
-# Backup and Restore Schemas
-# =====================================================================
 
 class BackupCreateRequest(BaseModel):
     """백업 생성 요청"""
@@ -644,7 +515,6 @@ class StockSplitBase(BaseModel):
 
 class StockSplitCreate(StockSplitBase):
     """주식 분할/병합 생성 요청"""
-    pass
 
 
 class StockSplitResponse(StockSplitBase):

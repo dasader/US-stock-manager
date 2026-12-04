@@ -39,23 +39,6 @@ def get_accounts(
     """계정 목록 조회"""
     return crud.get_accounts(db, is_active=is_active, skip=skip, limit=limit)
 
-
-@router.get("/{account_id}", response_model=schemas.AccountResponse, include_in_schema=True)
-@router.get("/{account_id}/", response_model=schemas.AccountResponse, include_in_schema=False)
-def get_account(
-    account_id: int,
-    db: Session = Depends(get_db)
-):
-    """계정 상세 조회"""
-    account = crud.get_account(db, account_id)
-    if not account:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"계정 ID {account_id}를 찾을 수 없습니다."
-        )
-    return account
-
-
 @router.put("/{account_id}", response_model=schemas.AccountResponse, include_in_schema=True)
 @router.put("/{account_id}/", response_model=schemas.AccountResponse, include_in_schema=False)
 def update_account(

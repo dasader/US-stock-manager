@@ -59,27 +59,6 @@ async def get_cash_summary(account_id: Optional[int] = None, db: Session = Depen
         total_withdrawals_usd=total_withdrawals
     )
 
-
-@router.get("/{cash_id}", response_model=schemas.CashResponse, include_in_schema=True)
-@router.get("/{cash_id}/", response_model=schemas.CashResponse, include_in_schema=False)
-def get_cash(cash_id: int, db: Session = Depends(get_db)):
-    """현금 거래 조회"""
-    cash = crud.get_cash(db, cash_id)
-    if not cash:
-        raise HTTPException(status_code=404, detail="현금 거래를 찾을 수 없습니다.")
-    return cash
-
-
-@router.put("/{cash_id}", response_model=schemas.CashResponse, include_in_schema=True)
-@router.put("/{cash_id}/", response_model=schemas.CashResponse, include_in_schema=False)
-def update_cash(cash_id: int, cash_update: schemas.CashUpdate, db: Session = Depends(get_db)):
-    """현금 거래 수정"""
-    cash = crud.update_cash(db, cash_id, cash_update)
-    if not cash:
-        raise HTTPException(status_code=404, detail="현금 거래를 찾을 수 없습니다.")
-    return cash
-
-
 @router.delete("/{cash_id}", include_in_schema=True)
 @router.delete("/{cash_id}/", include_in_schema=False)
 def delete_cash(cash_id: int, db: Session = Depends(get_db)):

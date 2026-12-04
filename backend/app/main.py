@@ -9,6 +9,7 @@ import os
 import logging
 import sys
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 # .env 로딩 (로컬 개발 시 필수; Docker는 env_file로 주입)
 try:
@@ -32,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 from .database import init_db, engine
 from .migrations import ensure_base_currency_column, add_composite_indexes
-from .api import trades, positions, prices, fx, dashboard, health, background, cash, accounts, snapshots, dividends, analysis, backup, splits, market, krx as krx_api
+from .api import trades, positions, prices, fx, dashboard, health, background, cash, accounts, snapshots, dividends, analysis, backup, splits, market
 from .services.background_price_service import background_price_service
 from .services.scheduler_service import snapshot_scheduler
 from .core.exceptions import (
@@ -56,9 +57,8 @@ async def lifespan(app: FastAPI):
     logger.info(f"시간대: {os.getenv('TZ', 'Not set')}")
     
     import datetime
-    import pytz
     now_utc = datetime.datetime.now(datetime.timezone.utc)
-    now_kst = datetime.datetime.now(pytz.timezone('Asia/Seoul'))
+    now_kst = datetime.datetime.now(ZoneInfo('Asia/Seoul'))
     logger.info(f"현재 시간 (UTC): {now_utc.strftime('%Y-%m-%d %H:%M:%S %Z')}")
     logger.info(f"현재 시간 (KST): {now_kst.strftime('%Y-%m-%d %H:%M:%S %Z')}")
     
@@ -158,7 +158,6 @@ app.include_router(analysis.router)
 app.include_router(backup.router)
 app.include_router(splits.router)
 app.include_router(market.router)
-app.include_router(krx_api.router)
 
 
 @app.get("/")
@@ -169,13 +168,6 @@ def root():
         "version": "1.0.0",
         "docs": "/docs"
     }
-
-
-@app.get("/health")
-def health_check():
-    """헬스 체크"""
-    return {"status": "healthy"}
-
 
 if __name__ == "__main__":
     import uvicorn

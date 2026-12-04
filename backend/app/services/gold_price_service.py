@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Optional
 import xml.etree.ElementTree as ET
-import requests
+import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ class GoldPriceService:
         }
 
         try:
-            resp = requests.get(_API_URL, params=params, timeout=10)
+            resp = httpx.get(_API_URL, params=params, timeout=10, follow_redirects=True)
             if resp.status_code != 200:
                 logger.warning(f"gold api status {resp.status_code}: {resp.text[:200]}")
                 return None

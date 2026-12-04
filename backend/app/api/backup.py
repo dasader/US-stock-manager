@@ -2,9 +2,8 @@
 백업 및 복원 API 엔드포인트
 """
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
-from typing import Optional
 import json
 import io
 import logging
@@ -17,32 +16,6 @@ from ..services.restore_service import restore_backup, create_restore_preview
 
 router = APIRouter(prefix="/api/backup", tags=["backup"])
 logger = logging.getLogger(__name__)
-
-
-@router.post("/create", response_model=schemas.BackupResponse, include_in_schema=True)
-@router.post("/create/", response_model=schemas.BackupResponse, include_in_schema=False)
-def create_backup_endpoint(
-    request: schemas.BackupCreateRequest,
-    db: Session = Depends(get_db)
-):
-    """
-    백업 생성
-    
-    모든 데이터를 JSON 형식으로 백업합니다.
-    """
-    try:
-        backup_response = create_backup(db, request)
-        return backup_response
-    except Exception as e:
-        logger.exception("백업 생성 실패")
-        raise HTTPException(
-            status_code=500,
-            detail={
-                "message": "백업 생성 중 오류가 발생했습니다.",
-                "error_code": "BACKUP_ERROR"
-            }
-        )
-
 
 @router.post("/create/download", include_in_schema=True)
 @router.post("/create/download/", include_in_schema=False)

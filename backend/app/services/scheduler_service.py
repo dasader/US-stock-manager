@@ -3,13 +3,12 @@
 미국 주식 시장 개장일에만 스냅샷을 자동 생성합니다.
 """
 import logging
-from datetime import date, datetime, timedelta
-from typing import Optional
+from datetime import date, datetime
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.executors.pool import ThreadPoolExecutor
-import pytz
+from zoneinfo import ZoneInfo
 
 from ..services.snapshot_builder import build_daily_snapshots
 
@@ -36,7 +35,7 @@ class SnapshotScheduler:
             jobstores=jobstores,
             executors=executors,
             job_defaults=job_defaults,
-            timezone=pytz.timezone('Asia/Seoul')  # 한국 시간대
+            timezone=ZoneInfo('Asia/Seoul')  # 한국 시간대
         )
         
         self.is_running = False
@@ -46,7 +45,7 @@ class SnapshotScheduler:
         """스케줄러 시작"""
         if not self.is_running:
             # 매일 한국시간 오전 6시에 실행 (화~토, 미국 월~금 장 마감 후)
-            trigger = CronTrigger(hour=6, minute=0, day_of_week='tue-sat', timezone=pytz.timezone('Asia/Seoul'))
+            trigger = CronTrigger(hour=6, minute=0, day_of_week='tue-sat', timezone=ZoneInfo('Asia/Seoul'))
             self.scheduler.add_job(
                 func=create_daily_snapshot_job,  # 모듈 레벨 함수 사용
                 trigger=trigger,
@@ -59,7 +58,7 @@ class SnapshotScheduler:
             self.is_running = True
             
             # 현재 시간 및 다음 실행 시간 로깅
-            now = datetime.now(pytz.timezone('Asia/Seoul'))
+            now = datetime.now(ZoneInfo('Asia/Seoul'))
             jobs = self.scheduler.get_jobs()
             next_run = jobs[0].next_run_time if jobs else None
             logger.info(f"스냅샷 스케줄러가 시작되었습니다.")
@@ -74,46 +73,7 @@ class SnapshotScheduler:
             self.scheduler.shutdown()
             self.is_running = False
             logger.info("스냅샷 스케줄러가 중지되었습니다.")
-    
-    def get_status(self) -> dict:
-        """스케줄러 상태 조회"""
-        if not self.is_running:
-            return {
-                "running": False,
-                "next_run": None,
-                "jobs": []
-            }
-        
-        jobs = []
-        for job in self.scheduler.get_jobs():
-            jobs.append({
-                "id": job.id,
-                "name": job.name,
-                "next_run": job.next_run_time.isoformat() if job.next_run_time else None
-            })
-        
-        return {
-            "running": self.is_running,
-            "next_run": jobs[0]["next_run"] if jobs else None,
-            "jobs": jobs
-        }
-    
-    def trigger_manual_snapshot(self) -> dict:
-        """수동으로 스냅샷 생성"""
-        try:
-            result = create_daily_snapshot_job()
-            return {
-                "success": True,
-                "message": "수동 스냅샷 생성이 완료되었습니다.",
-                "result": result
-            }
-        except Exception as e:
-            logger.error(f"수동 스냅샷 생성 실패: {e}")
-            return {
-                "success": False,
-                "message": f"수동 스냅샷 생성 실패: {str(e)}"
-            }
-    
+
 def create_daily_snapshot_job() -> dict:
     """일일 스냅샷 생성 (스케줄러용 모듈 레벨 함수)
     한국시간 화~토 06:00에 실행되어 미국 월~금 종가 기준 데이터를 기록합니다.
@@ -126,8 +86,7 @@ def create_daily_snapshot_job() -> dict:
     - 미국 금요일 장 마감 → 한국 토요일 오전
     """
     import asyncio
-    import pytz
-    now_kst = datetime.now(pytz.timezone('Asia/Seoul'))
+    now_kst = datetime.now(ZoneInfo('Asia/Seoul'))
     today = date.today()
 
     logger.info("=" * 80)

@@ -7,7 +7,6 @@ from typing import Optional, Dict, List
 from concurrent.futures import ThreadPoolExecutor
 import yfinance as yf
 from datetime import datetime, timedelta
-from ..core.exceptions import ExternalServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -289,45 +288,7 @@ class StockInfoService:
         with ThreadPoolExecutor(max_workers=min(max_workers, len(to_fetch))) as executor:
             list(executor.map(self.get_stock_info, to_fetch))
 
-    def get_sector_industry(self, ticker: str) -> Dict[str, str]:
-        """
-        종목의 섹터와 산업만 빠르게 조회
-        
-        Args:
-            ticker: 종목 심볼
-            
-        Returns:
-            {'sector': str, 'industry': str}
-        """
-        info = self.get_stock_info(ticker)
-        return {
-            'sector': info['sector'],
-            'industry': info['industry']
-        }
-    
-    def clear_cache(self, ticker: Optional[str] = None):
-        """캐시 삭제"""
-        if ticker:
-            self._cache.pop(ticker, None)
-            logger.info(f"[STOCK_INFO] {ticker} 캐시 삭제")
-        else:
-            self._cache.clear()
-            logger.info("[STOCK_INFO] 전체 캐시 삭제")
-
-
 # 싱글톤 인스턴스
 stock_info_service = StockInfoService()
-
-
-
-
-
-
-
-
-
-
-
-
 
 

@@ -4,7 +4,6 @@
 """
 from sqlalchemy.orm import Session
 from datetime import datetime
-from typing import Dict, Any, List
 from .. import models
 from .. import schemas
 

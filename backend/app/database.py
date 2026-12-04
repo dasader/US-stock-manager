@@ -1,6 +1,6 @@
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
-from sqlalchemy.pool import NullPool, QueuePool
+from sqlalchemy.pool import NullPool
 import os
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./stock_manager.db")
@@ -49,7 +49,6 @@ if "sqlite" in DATABASE_URL:
 
 class Base(DeclarativeBase):
     """SQLAlchemy 2.0 스타일 Base 클래스"""
-    pass
 
 
 def get_db():
