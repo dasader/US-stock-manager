@@ -16,7 +16,7 @@ import { formatNumber, cn } from '@/lib/utils';
 import { useChartTheme } from '@/hooks/useChartTheme';
 import { useToast } from '@/hooks/useToast';
 import { DisplayCurrencyToggle } from './dashboard/DisplayCurrencyToggle';
-import { RefreshCw } from 'lucide-react';
+import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { format } from 'date-fns';
 import type { DailySnapshot, Currency } from '@/types';
 import {
@@ -297,6 +297,17 @@ export default function Portfolio({ accountId }: PortfolioProps) {
             className="h-full bg-gradient-to-r from-amber-500 to-amber-300 transition-all duration-500"
             style={{ width: `${loadingStatus.progress_percent}%` }}
           />
+        </div>
+      )}
+
+      {/* ---- 일괄 시세 API 실패 경고 ---- */}
+      {bgStatus?.batch_quote_error && (
+        <div className="flex items-center gap-2 p-3 my-2 rounded bg-yellow-500/10 border border-yellow-500/20 text-sm">
+          <AlertTriangle className="h-4 w-4 text-yellow-500 shrink-0" />
+          <span>
+            Yahoo 일괄 시세 조회가 실패해 종목별 개별 조회로 대체 중입니다. 가격은 계속 갱신되지만 요청 수가 늘어 차단될 수 있습니다.
+            <span className="text-muted-foreground"> ({bgStatus.batch_quote_error})</span>
+          </span>
         </div>
       )}
 

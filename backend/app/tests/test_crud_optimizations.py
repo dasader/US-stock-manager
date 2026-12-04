@@ -86,6 +86,7 @@ def _make_price_service():
     svc.cache_duration = 300
     svc.validation_cache = {}
     svc.validation_cache_duration = 3600
+    svc._quote_batch = lambda tickers: {}  # 네트워크 차단: 개별 get_price 경로만 검증
     return svc
 
 
@@ -117,3 +118,19 @@ def test_get_multiple_prices_handles_individual_failure():
 
     assert result["AAPL"] == {"price_usd": 50.0}
     assert result["FAIL"] is None
+
+
+def test_get_multiple_prices_batch_then_fallback():
+    """US는 일괄 quote 결과 사용, 누락된 US와 KRX는 개별 get_price로 폴백."""
+    svc = _make_price_service()
+    seen = {}
+    def fake_batch(tickers):
+        seen["batch"] = tickers
+        return {"AAPL": {"ticker": "AAPL", "price_usd": 1.0}}
+    svc._quote_batch = fake_batch
+    with mock_patch.object(svc, "get_price", side_effect=lambda t: {"price_usd": 2.0, "ticker": t}) as gp:
+        result = svc.get_multiple_prices(["AAPL", "BAD", "005930"])
+    assert seen["batch"] == ["AAPL", "BAD"]  # KRX는 일괄 대상 아님
+    assert result["AAPL"]["price_usd"] == 1.0
+    assert result["BAD"]["price_usd"] == 2.0 and result["005930"]["price_usd"] == 2.0
+    assert sorted(c.args[0] for c in gp.call_args_list) == ["005930", "BAD"]

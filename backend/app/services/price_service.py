@@ -20,6 +20,7 @@ class PriceService:
         self.cache_duration = 300  # 300초 (5분) 캐시
         self.validation_cache: Dict[str, Dict] = {}  # 티커 검증 캐시
         self.validation_cache_duration = 3600  # 1시간
+        self.batch_error: Optional[str] = None  # 마지막 일괄 quote 실패 사유 (성공 시 None) — 화면 경고용
 
     def get_price(self, ticker: str) -> Optional[Dict]:
         """
@@ -160,18 +161,63 @@ class PriceService:
         logger.debug("[KRX] %s: KRW %s", ticker, f"{price:,.0f}")
         return result
 
-    def get_multiple_prices(self, tickers: list) -> Dict[str, Optional[Dict]]:
-        """여러 티커의 가격을 ThreadPoolExecutor로 병렬 조회"""
+    def _quote_batch(self, tickers: list) -> Dict[str, Dict]:
+        """US 티커들을 Yahoo v7 quote 요청 1회로 조회해 캐시에 저장. 실패한 티커는 결과에서 빠진다."""
+        if not tickers:
+            return {}
+        wanted = set(tickers)
+        try:
+            # ponytail: yfinance 내부 YfData로 쿠키/crumb 처리를 위임. 버전업으로 깨지면 {} → 호출부가 개별 get_price로 폴백.
+            from yfinance.data import YfData
+            data = YfData().get_raw_json(
+                "https://query1.finance.yahoo.com/v7/finance/quote",
+                params={"symbols": ",".join(tickers), "formatted": "false"},
+            )
+            rows = data["quoteResponse"]["result"]
+        except Exception as e:
+            logger.warning("[YFINANCE] batch quote 실패, 개별 조회로 폴백: %s", e)
+            self.batch_error = f"{type(e).__name__}: {e}"[:200]
+            return {}
+
+        now = datetime.now()
+        results: Dict[str, Dict] = {}
+        for q in rows:
+            sym = (q.get("symbol") or "").upper()
+            price = q.get("regularMarketPrice")
+            if sym not in wanted or not price or price <= 0:
+                continue
+            prev = q.get("regularMarketPreviousClose")
+            prev = float(prev) if prev else None
+            self.cache[sym] = {"price": float(price), "previous_close": prev, "as_of": now, "timestamp": now}
+            results[sym] = {"ticker": sym, "price_usd": float(price), "previous_close": prev, "as_of": now, "cached": False}
+        logger.debug("[YFINANCE] batch quote %d/%d", len(results), len(tickers))
+        self.batch_error = None if results else "응답에 유효한 시세가 없음"
+        return results
+
+    def get_multiple_prices(self, tickers: list, force: bool = False) -> Dict[str, Optional[Dict]]:
+        """여러 티커 가격 조회. US는 캐시가 만료된(force면 전부) 티커를 일괄 quote 1회로,
+        KRX와 일괄 조회에서 빠진 티커는 개별 get_price로 병렬 조회."""
         if not tickers:
             return {}
 
-        results: Dict[str, Optional[Dict]] = {}
-        max_workers = min(len(tickers), 8)
+        def needs_fetch(t: str) -> bool:
+            if resolve_market(t) == "KRX":
+                return False
+            c = self.cache.get(t.upper())
+            return force or c is None or (datetime.now() - c['timestamp']).total_seconds() >= self.cache_duration
+
+        batch = self._quote_batch([t.upper() for t in tickers if needs_fetch(t)])
+        results: Dict[str, Optional[Dict]] = {t: batch[t.upper()] for t in tickers if t.upper() in batch}
+        rest = [t for t in tickers if t not in results]
+        if not rest:
+            return results
+
+        max_workers = min(len(rest), 8)
 
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             future_to_ticker = {
                 executor.submit(self.get_price, ticker): ticker
-                for ticker in tickers
+                for ticker in rest
             }
             for future in as_completed(future_to_ticker):
                 ticker = future_to_ticker[future]
@@ -280,17 +326,6 @@ class PriceService:
             }
 
             return result
-
-    def clear_cache(self, ticker: Optional[str] = None):
-        """캐시 초기화"""
-        if ticker:
-            ticker_upper = ticker.upper()
-            self.cache.pop(ticker_upper, None)
-            self.validation_cache.pop(ticker_upper, None)
-        else:
-            self.cache.clear()
-            self.validation_cache.clear()
-
 
 # 싱글톤 인스턴스
 price_service = PriceService()

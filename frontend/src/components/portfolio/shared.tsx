@@ -26,6 +26,7 @@ export interface LoadingStatus {
   estimated_remaining_seconds: number;
   start_time: string;
   estimated_completion: string | null;
+  batch_quote_error?: string | null;
 }
 
 // ---- Constants ----
