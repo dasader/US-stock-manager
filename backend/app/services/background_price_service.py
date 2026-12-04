@@ -1,11 +1,9 @@
 """
 백그라운드 주가 조회 서비스
 """
-import asyncio
 import logging
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Callable
+from datetime import datetime
+from typing import Dict
 import threading
 import time
 from ..database import get_db
@@ -26,12 +24,11 @@ class BackgroundPriceService:
         self.loading_status: Dict[str, Dict] = {}
         self.price_cache: Dict[str, Dict] = {}
         self.last_update = None
-        self.update_interval = 120  # 유지 (외부 호환)
         self.check_interval = 30    # 워커 루프 체크 주기(초)
-        self.open_interval = 120    # 시장 개장 중 갱신 주기
+        self.open_interval = 60     # 시장 개장 중 갱신 주기 (US는 일괄 quote 1회라 요청 수 무관)
         self.closed_interval = 3600 # 시장 외 갱신 주기
+        self.fallback_interval = 300  # 일괄 quote 실패(개별 조회) 시 US 최소 갱신 주기
         self._last_ticker_update: Dict[str, float] = {}
-        self.callbacks: List[Callable] = []
         self._lock = threading.Lock()
     
     def start_background_loading(self):
@@ -54,7 +51,12 @@ class BackgroundPriceService:
         market = resolve_market(ticker)
         if market == "KRX":
             return self.open_interval if is_krx_open() else self.closed_interval
-        return self.open_interval if is_us_open() else self.closed_interval
+        interval = self.open_interval if is_us_open() else self.closed_interval
+        # 일괄 quote 실패 중엔 종목별 개별 요청이 나가므로 간격을 늘려 rate limit을 피한다.
+        # 다음 갱신 때 일괄 조회를 먼저 다시 시도하므로 복구되면 자동으로 원래 간격으로 돌아온다.
+        if price_service.batch_error:
+            interval = max(interval, self.fallback_interval)
+        return interval
 
     def _should_update(self, ticker: str) -> bool:
         """티커를 지금 갱신해야 하는지 여부 반환"""
@@ -119,36 +121,20 @@ class BackgroundPriceService:
                     'estimated_completion': None
                 }
 
-            # 종목 가격을 병렬로 조회 (직렬 루프 → ThreadPoolExecutor).
-            # 완료되는 대로 진행률(completed)을 갱신해 진행바 동작은 유지한다.
+            # US는 Yahoo quote 1회로 일괄, KRX/누락분은 개별 조회 (force: 5분 캐시 우회).
             # 가격 캐시 쓰기는 이 워커 스레드에서만 수행되어 경쟁이 없다.
-            completed = 0
-            max_workers = min(8, len(tickers_to_update))
-            with ThreadPoolExecutor(max_workers=max_workers) as executor:
-                future_to_ticker = {
-                    executor.submit(price_service.get_price, t): t for t in tickers_to_update
-                }
-                for future in as_completed(future_to_ticker):
-                    if not self.is_running:
-                        break
-                    ticker = future_to_ticker[future]
-                    try:
-                        price_data = future.result()
-                        if price_data:
-                            self.price_cache[ticker] = price_data
-                            self._last_ticker_update[ticker] = time.time()
-                        else:
-                            with self._lock:
-                                self.loading_status['failed'] += 1
-                    except Exception as e:
-                        logger.warning("Failed to load price for %s: %s", ticker, e)
-                        with self._lock:
-                            self.loading_status['failed'] += 1
-                    completed += 1
+            prices = price_service.get_multiple_prices(tickers_to_update, force=True)
+            now = time.time()
+            for ticker in tickers_to_update:
+                price_data = prices.get(ticker)
+                if price_data:
+                    self.price_cache[ticker] = price_data
+                    self._last_ticker_update[ticker] = now
+                else:
                     with self._lock:
-                        self.loading_status['current_ticker'] = ticker
-                        self.loading_status['completed'] = completed
-                    self._notify_callbacks()
+                        self.loading_status['failed'] += 1
+            with self._lock:
+                self.loading_status['completed'] = len(tickers_to_update)
             
             # 완료 상태 업데이트
             with self._lock:
@@ -157,7 +143,6 @@ class BackgroundPriceService:
                 self.last_update = datetime.now()
 
             logger.info("Background price loading completed: %d/%d", self.loading_status['completed'], self.loading_status['total'])
-            self._notify_callbacks()
             
         except Exception as e:
             logger.error("Error in background price loading: %s", e)
@@ -166,6 +151,7 @@ class BackgroundPriceService:
         """현재 로딩 상태 반환"""
         with self._lock:
             status = self.loading_status.copy()
+            status['batch_quote_error'] = price_service.batch_error
             
             # 진행률 계산
             if status.get('total', 0) > 0:
@@ -180,42 +166,12 @@ class BackgroundPriceService:
                     status['estimated_remaining_seconds'] = int(estimated_remaining_seconds)
             
             return status
-    
-    def get_cached_price(self, ticker: str) -> Optional[Dict]:
-        """캐시된 가격 정보 반환"""
-        with self._lock:
-            return self.price_cache.get(ticker.upper())
-    
+
     def get_all_cached_prices(self) -> Dict[str, Dict]:
         """모든 캐시된 가격 정보 반환"""
         with self._lock:
             return self.price_cache.copy()
-    
-    def is_price_loading_complete(self) -> bool:
-        """가격 로딩이 완료되었는지 확인"""
-        with self._lock:
-            return (self.loading_status.get('completed', 0) >= 
-                   self.loading_status.get('total', 0) and 
-                   self.loading_status.get('total', 0) > 0)
-    
-    def add_callback(self, callback: Callable):
-        """진행률 업데이트 콜백 추가"""
-        self.callbacks.append(callback)
-    
-    def remove_callback(self, callback: Callable):
-        """진행률 업데이트 콜백 제거"""
-        if callback in self.callbacks:
-            self.callbacks.remove(callback)
-    
-    def _notify_callbacks(self):
-        """콜백 함수들 호출"""
-        status = self.get_loading_status()
-        for callback in self.callbacks:
-            try:
-                callback(status)
-            except Exception as e:
-                logger.warning("Callback error: %s", e)
-    
+
     def force_refresh(self):
         """강제로 가격 새로고침 시작"""
         if self.is_running:

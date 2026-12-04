@@ -98,38 +98,3 @@ def get_position(ticker: str, account_id: Optional[int] = None, db: Session = De
         position_dict['last_updated'] = price_data['as_of']
     
     return position_dict
-
-
-@router.get("/realized/list/", response_model=List[schemas.RealizedPLResponse])
-def get_realized_pl_list(
-    account_id: Optional[int] = None,
-    ticker: Optional[str] = None,
-    db: Session = Depends(get_db)
-):
-    """실현 손익 목록 조회"""
-    return crud.get_realized_pl_list(db, account_id, ticker)
-
-
-@router.post("/recalculate/")
-def recalculate_positions(db: Session = Depends(get_db)):
-    """포지션 재계산 (실현 손익 DB 갱신)"""
-    # 기존 실현 손익 삭제
-    crud.clear_realized_pl(db)
-    
-    # 모든 거래 조회
-    trades = crud.get_all_trades_for_calculation(db)
-    
-    # 포지션 엔진으로 계산
-    engine = PositionEngine()
-    engine.process_trades(trades)
-    
-    # 실현 손익 저장
-    realized_pl_list = engine.get_all_realized_pl_history()
-    for realized in realized_pl_list:
-        crud.save_realized_pl(db, realized)
-    
-    return {
-        "message": "포지션이 재계산되었습니다.",
-        "realized_count": len(realized_pl_list)
-    }
-

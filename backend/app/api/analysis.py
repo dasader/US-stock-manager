@@ -2,9 +2,9 @@
 포트폴리오 분석 API 엔드포인트
 """
 import logging
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from typing import Optional, List, Dict
+from typing import Optional
 from collections import defaultdict
 from datetime import date
 
@@ -281,21 +281,3 @@ async def analyze_portfolio(
         'sector_count': sector_count,
         'industry_count': industry_count
     }
-
-
-@router.get("/stock-info/{ticker}", response_model=schemas.StockInfo, include_in_schema=True)
-@router.get("/stock-info/{ticker}/", response_model=schemas.StockInfo, include_in_schema=False)
-def get_stock_info(ticker: str):
-    """종목 정보 조회"""
-    info = stock_info_service.get_stock_info(ticker)
-    return {
-        'ticker': info['ticker'],
-        'sector': info['sector'],
-        'industry': info['industry'],
-        'country': info['country'],
-        'longName': info['longName'],
-        'shortName': info['shortName']
-    }
-
-
-

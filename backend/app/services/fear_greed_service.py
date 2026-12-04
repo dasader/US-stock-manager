@@ -97,22 +97,8 @@ class FearGreedService:
         except Exception as e:
             logger.error(f"[FEAR_GREED] API 호출 중 오류: {e}")
             return None
-    
-    def clear_cache(self):
-        """캐시 초기화"""
-        self.cache = None
-        self.cache_timestamp = None
-        logger.info("[FEAR_GREED] 캐시 초기화 완료")
-
 
 # 싱글톤 인스턴스
 fear_greed_service = FearGreedService()
-
-
-
-
-
-
-
 
 

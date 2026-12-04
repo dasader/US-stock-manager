@@ -72,7 +72,7 @@ function AppContent() {
           case '2': e.preventDefault(); setActiveSection('trades'); break;
           case '3': e.preventDefault(); setActiveSection('cashflow'); break;
           case '4': e.preventDefault(); setActiveSection('settings'); break;
-          case 'd': case 'D': e.preventDefault(); toggleDarkMode(); break;
+          case 'm': case 'M': e.preventDefault(); toggleDarkMode(); break;
           case 'r': case 'R': e.preventDefault(); window.location.reload(); break;
         }
       }

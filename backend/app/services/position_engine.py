@@ -5,7 +5,7 @@ FIFO 포지션 엔진
 import logging
 from typing import List, Dict, Tuple, Optional
 from collections import deque
-from datetime import date, datetime
+from datetime import date
 
 logger = logging.getLogger(__name__)
 
@@ -283,11 +283,6 @@ class PositionEngine:
     def get_total_realized_pl(self) -> float:
         """총 실현 손익"""
         return sum(position.realized_pl for position in self.positions.values())
-
-    def get_realized_pl_by_ticker(self, ticker: str) -> float:
-        """특정 종목의 실현 손익"""
-        position = self.get_position(ticker)
-        return position.realized_pl if position else 0.0
 
     def get_all_realized_pl_history(self) -> List[Dict]:
         """모든 실현 손익 내역"""

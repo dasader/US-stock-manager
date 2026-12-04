@@ -8,7 +8,7 @@ PositionEngine은 통화에 무관하게 동작합니다.
 """
 import pytest
 from datetime import date
-from ..services.position_engine import PositionEngine, Position
+from ..services.position_engine import PositionEngine
 
 
 # ---------------------------------------------------------------------------

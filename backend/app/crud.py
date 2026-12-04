@@ -222,16 +222,6 @@ def save_realized_pl(db: Session, realized_pl_data: dict) -> models.RealizedPL:
     return db_realized
 
 
-def get_realized_pl_list(db: Session, account_id: Optional[int] = None, ticker: Optional[str] = None) -> List[models.RealizedPL]:
-    """실현 손익 목록 조회"""
-    query = db.query(models.RealizedPL)
-    if account_id:
-        query = query.filter(models.RealizedPL.account_id == account_id)
-    if ticker:
-        query = query.filter(models.RealizedPL.ticker == ticker.upper())
-    return query.order_by(models.RealizedPL.created_at.desc()).all()
-
-
 def clear_realized_pl(db: Session):
     """실현 손익 데이터 초기화 (재계산용)"""
     db.query(models.RealizedPL).delete()
@@ -253,23 +243,6 @@ def get_or_create_fx_cache(db: Session, base: str, quote: str, rate: float, as_o
         cache.updated_at = datetime.now()
     else:
         cache = models.FXRateCache(base=base, quote=quote, rate=rate, as_of=as_of)
-        db.add(cache)
-    
-    db.commit()
-    db.refresh(cache)
-    return cache
-
-
-def get_or_create_price_cache(db: Session, ticker: str, price_usd: float, as_of: datetime) -> models.PriceCache:
-    """주가 캐시 조회 또는 생성"""
-    cache = db.query(models.PriceCache).filter(models.PriceCache.ticker == ticker.upper()).first()
-    
-    if cache:
-        cache.price_usd = price_usd
-        cache.as_of = as_of
-        cache.updated_at = datetime.now()
-    else:
-        cache = models.PriceCache(ticker=ticker.upper(), price_usd=price_usd, as_of=as_of)
         db.add(cache)
     
     db.commit()
@@ -327,24 +300,6 @@ def get_cash_list(
         query = query.filter(models.Cash.transaction_date <= end_date)
     
     return query.order_by(models.Cash.transaction_date.desc(), models.Cash.id.desc()).offset(skip).limit(limit).all()
-
-
-def update_cash(db: Session, cash_id: int, cash_update: schemas.CashUpdate) -> Optional[models.Cash]:
-    """현금 거래 수정"""
-    db_cash = get_cash(db, cash_id)
-    if not db_cash:
-        return None
-    
-    update_data = cash_update.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        setattr(db_cash, key, value)
-    
-    # updated_at 필드를 명시적으로 업데이트
-    db_cash.updated_at = datetime.now()
-    
-    db.commit()
-    db.refresh(db_cash)
-    return db_cash
 
 
 def delete_cash(db: Session, cash_id: int) -> bool:
@@ -527,37 +482,6 @@ def get_latest_snapshot(
     return query.order_by(models.DailySnapshot.snapshot_date.desc()).first()
 
 
-def get_snapshot_by_date(
-    db: Session,
-    snapshot_date: date,
-    account_id: Optional[int] = None,
-    ticker: Optional[str] = None
-) -> Optional[models.DailySnapshot]:
-    """특정 날짜의 스냅샷 조회"""
-    query = db.query(models.DailySnapshot).filter(
-        models.DailySnapshot.snapshot_date == snapshot_date
-    )
-    
-    if account_id is None:
-        query = query.filter(models.DailySnapshot.account_id.is_(None))
-    else:
-        query = query.filter(models.DailySnapshot.account_id == account_id)
-    
-    if ticker is None:
-        query = query.filter(models.DailySnapshot.ticker.is_(None))
-    else:
-        query = query.filter(models.DailySnapshot.ticker == ticker)
-    
-    return query.first()
-
-
-def get_snapshots_by_date(db: Session, snapshot_date: date) -> List[models.DailySnapshot]:
-    """특정 날짜의 모든 스냅샷 조회"""
-    return db.query(models.DailySnapshot).filter(
-        models.DailySnapshot.snapshot_date == snapshot_date
-    ).all()
-
-
 def get_position_snapshots_map(
     db: Session,
     snapshot_date: date,
@@ -666,21 +590,6 @@ def get_dividends(
         query = query.filter(models.Dividend.dividend_date <= end_date)
     
     return query.order_by(models.Dividend.dividend_date.desc()).offset(skip).limit(limit).all()
-
-
-def update_dividend(db: Session, dividend_id: int, dividend_update: schemas.DividendUpdate) -> Optional[models.Dividend]:
-    """배당금 수정"""
-    db_dividend = get_dividend(db, dividend_id)
-    if not db_dividend:
-        return None
-    
-    update_data = dividend_update.model_dump(exclude_unset=True)
-    for field, value in update_data.items():
-        setattr(db_dividend, field, value)
-    
-    db.commit()
-    db.refresh(db_dividend)
-    return db_dividend
 
 
 def delete_dividend(db: Session, dividend_id: int) -> bool:
@@ -1067,7 +976,6 @@ def apply_stock_split(
     split_id: int
 ) -> Dict[str, Any]:
     """주식 분할/병합 적용 (거래 기록 수정)"""
-    from sqlalchemy import update
     
     # 분할/병합 이벤트 조회
     stock_split = get_stock_split(db, split_id)
@@ -1175,6 +1083,5 @@ def apply_stock_split(
         db.rollback()
         logger.error(f"분할/병합 적용 중 오류 발생: {e}", exc_info=True)
         raise ValueError(f"분할/병합 적용 중 오류가 발생했습니다: {str(e)}")
-
 
 

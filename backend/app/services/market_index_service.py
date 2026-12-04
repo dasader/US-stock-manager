@@ -6,12 +6,12 @@ import logging
 import time
 from datetime import datetime
 from typing import Optional, Dict
-import pytz
+from zoneinfo import ZoneInfo
 import yfinance as yf
 
 logger = logging.getLogger(__name__)
 
-ET_TZ = pytz.timezone('America/New_York')
+ET_TZ = ZoneInfo('America/New_York')
 CACHE_DURATION = 180  # 3분 캐시
 
 

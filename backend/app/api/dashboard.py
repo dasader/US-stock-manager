@@ -5,15 +5,12 @@ import logging
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from typing import Optional, Dict
-from datetime import date, timedelta
 
 from .. import crud, schemas
 from ..database import get_db
 from ..services.position_engine import PositionEngine
-from ..services.price_service import price_service
 from ..services.fx_service import fx_service
 from ..services.fear_greed_service import fear_greed_service
-from ..services.background_price_service import background_price_service
 from ..services.price_aggregator import price_aggregator
 
 logger = logging.getLogger(__name__)

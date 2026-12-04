@@ -45,18 +45,6 @@ export interface Position {
   longName?: string;
 }
 
-export interface RealizedPL {
-  id: number;
-  account_id: number;
-  ticker: string;
-  trade_id_sell_ref: number;
-  shares: number;
-  pl_usd: number;
-  pl_per_share_usd: number;
-  matched_lots_json?: any;
-  created_at: string;
-}
-
 export interface AccountSummary {
   account_id: number;
   account_name: string;
@@ -108,13 +96,6 @@ export interface DashboardSummary {
   total_unrealized_pl_native_krw?: number;
 }
 
-export interface PriceResponse {
-  ticker: string;
-  price_usd: number;
-  as_of: string;
-  cached: boolean;
-}
-
 export interface FXRateResponse {
   base: string;
   quote: string;
@@ -159,7 +140,6 @@ export interface CashSummary {
   total_withdrawals_usd: number;
 }
 
-
 export interface DailySnapshot {
   id: number;
   snapshot_date: string;
@@ -177,7 +157,6 @@ export interface DailySnapshot {
   total_pl_usd?: number;
   created_at: string;
 }
-
 
 export interface Dividend {
   id: number;
@@ -200,20 +179,6 @@ export interface DividendSummary {
   total_dividends_krw: number;
   dividend_count: number;
   tickers_with_dividends: number;
-}
-
-export interface DividendByTicker {
-  ticker: string;
-  total_amount_usd: number;
-  count: number;
-  latest_date?: string;
-}
-
-export interface DividendYearImportRequest {
-  account_id: number;
-  year: number;
-  tickers?: string[];
-  preview_only?: boolean;
 }
 
 export interface DividendPreviewItem {
@@ -247,27 +212,6 @@ export interface DividendYearImportResponse {
       error: string;
     }>;
   };
-}
-
-export interface DividendYearPreview {
-  year: number;
-  account_id: number;
-  tickers: string[];
-  preview_data: DividendPreviewItem[];
-  summary: {
-    total_dividends: number;
-    estimated_total_usd: number;
-  };
-}
-
-// Portfolio Analysis
-export interface StockInfo {
-  ticker: string;
-  sector: string;
-  industry: string;
-  country: string;
-  longName: string;
-  shortName: string;
 }
 
 export interface SectorAllocation {
@@ -326,27 +270,6 @@ export interface PortfolioAnalysis {
   industry_count: number;
 }
 
-// Trade Statistics
-export interface TradeStatistics {
-  total_trades: number;
-  buy_trades: number;
-  sell_trades: number;
-  total_buy_amount_usd: number;
-  total_sell_amount_usd: number;
-  avg_buy_amount_usd: number;
-  avg_sell_amount_usd: number;
-  total_realized_pl_usd: number;
-  avg_realized_pl_usd: number;
-  win_rate: number;
-  profitable_sells: number;
-  loss_sells: number;
-  unique_tickers: number;
-  most_traded_ticker?: string;
-  most_traded_count: number;
-  first_trade_date?: string;
-  last_trade_date?: string;
-}
-
 // Backup and Restore
 export interface BackupCreateRequest {
   include_accounts?: boolean;
@@ -357,40 +280,6 @@ export interface BackupCreateRequest {
   include_snapshots?: boolean;
   include_settings?: boolean;
   backup_name?: string;
-}
-
-export interface BackupMetadata {
-  version: string;
-  backup_date: string;
-  backup_name?: string;
-  total_accounts: number;
-  total_trades: number;
-  total_cash_transactions: number;
-  total_dividends: number;
-  total_realized_pl: number;
-  total_snapshots: number;
-  total_settings: number;
-}
-
-export interface BackupData {
-  accounts: any[];
-  trades: any[];
-  cash: any[];
-  dividends: any[];
-  realized_pl: any[];
-  daily_snapshots: any[];
-  settings: any[];
-}
-
-export interface BackupResponse {
-  metadata: BackupMetadata;
-  data: BackupData;
-}
-
-export interface RestoreRequest {
-  restore_mode?: string;
-  account_name_conflict?: string;
-  duplicate_data?: string;
 }
 
 export interface RestorePreview {
@@ -487,8 +376,4 @@ export interface NasdaqIndexData {
   as_of: string;
   cached: boolean;
 }
-
-
-
-
 

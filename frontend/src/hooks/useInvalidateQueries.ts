@@ -7,7 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
  * 과거에는 mutation들이 ['dashboard-summary']/['positions']를 무효화했지만 실제 쿼리는
  * ['portfolio-summary']/['portfolio-positions']여서 갱신이 누락되던 드리프트가 있었다.
  */
-export const QUERY_KEYS = {
+const QUERY_KEYS = {
   trades:          ['trades'] as const,              // Trades 목록: ['trades', accountId, filters]
   position:        ['position'] as const,            // Trades 단일 종목 조회
   positions:       ['portfolio-positions'] as const, // Portfolio 보유 종목표

@@ -116,14 +116,6 @@ class FXService:
         }
         
         return result
-    
-    def clear_cache(self, cache_key: Optional[str] = None):
-        """캐시 초기화"""
-        if cache_key:
-            self.cache.pop(cache_key, None)
-        else:
-            self.cache.clear()
-
 
 # 싱글톤 인스턴스
 fx_service = FXService()

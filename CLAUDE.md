@@ -95,7 +95,7 @@ hooks/           → 커스텀 React Hooks
 
 **탭 구성:** Dashboard → Positions → 매수입력 → Trades → Cash → Dividends → Analysis → Splits → Accounts → Backup
 
-**키보드 단축키:** `Alt+[1-9]` 탭 전환, `Alt+D` 다크모드, `Alt+R` 새로고침, `Alt+H` 도움말
+**키보드 단축키:** `Alt+[1-9]` 탭 전환, `Alt+M` 다크모드, `Alt+R` 새로고침, `Alt+H` 도움말
 
 ### Data Flow
 
@@ -128,7 +128,7 @@ TZ=Asia/Seoul
   KRW native 금액을 그대로 저장한다 (컬럼명은 역사적 이유로 유지; 향후 `price_native`로 rename 예정).
   실제 통화 판별은 항상 `accounts.base_currency`를 참조할 것.
 - **포지션 계산**: DB에 직접 저장하지 않고 항상 PositionEngine으로 동적 계산
-- **가격 캐시**: `PriceCache` 테이블에 캐싱, 만료 시 API 재조회
+- **가격 캐시**: 메모리 캐시(`price_service`, 5분) + 백그라운드 워커(장중 60초, US는 Yahoo v7 quote 일괄 1회). `PriceCache` 테이블은 현재 쓰지 않음
 - **API 엔드포인트**: trailing slash 필수 (`/api/trades/` O, `/api/trades` X)
 - **Docker 볼륨**: `./data` → `/data` (SQLite DB 영속화)
 

@@ -22,23 +22,3 @@ async def get_usd_krw_rate(db: Session = Depends(get_db)):
         crud.get_or_create_fx_cache(db, "USD", "KRW", rate_data['rate'], rate_data['as_of'])
     
     return rate_data
-
-
-@router.post("/refresh/")
-async def refresh_fx_rate(db: Session = Depends(get_db)):
-    """환율 강제 갱신"""
-    # 캐시 삭제
-    fx_service.clear_cache()
-    
-    # 새로 조회
-    rate_data = await fx_service.get_rate("USD", "KRW")
-    
-    if rate_data:
-        # DB 캐시 저장
-        crud.get_or_create_fx_cache(db, "USD", "KRW", rate_data['rate'], rate_data['as_of'])
-    
-    return rate_data
-
-
-
-
