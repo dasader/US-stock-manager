@@ -111,6 +111,9 @@ class Position(BaseModel):
     day_change_pl_usd: Optional[float] = None  # 전일 대비 손익 변화
     day_change_pl_percent: Optional[float] = None  # 전일 대비 손익 변화율 (%)
     previous_close_price: Optional[float] = None  # 전일 종가 (yfinance previous_close)
+    ext_session: Optional[str] = None  # 장외 세션: PRE | POST (정규장 중엔 None)
+    ext_price: Optional[float] = None  # 장외 시세
+    ext_change_percent: Optional[float] = None  # 직전 정규장 종가 대비 장외 등락률 (%)
     realized_pl_usd: Optional[float] = None  # 실현 손익
     currency: str = "USD"  # 계정 기준 통화 (USD 또는 KRW)
     longName: Optional[str] = None  # 종목 한국어명 (KRX 종목)

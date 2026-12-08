@@ -40,6 +40,9 @@ export interface Position {
   day_change_pl_usd?: number;
   day_change_pl_percent?: number;
   previous_close_price?: number;
+  ext_session?: 'PRE' | 'POST' | null;
+  ext_price?: number | null;
+  ext_change_percent?: number | null;
   realized_pl_usd?: number;
   currency?: Currency;
   longName?: string;

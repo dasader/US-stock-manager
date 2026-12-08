@@ -12,6 +12,19 @@ from .krx_service import krx_service
 logger = logging.getLogger(__name__)
 
 
+def _extended_session(q: Dict) -> Dict:
+    """장외(프리/애프터) 시세. 정규장 밖에선 regularMarketPrice가 직전 정규장 종가이므로
+    장외 등락은 Yahoo가 그 종가 대비로 계산한 pre/postMarketChangePercent를 쓴다."""
+    state = q.get("marketState") or ""
+    if state == "REGULAR":
+        return {}
+    session, prefix = ("PRE", "preMarket") if state.startswith("PRE") else ("POST", "postMarket")
+    price, pct = q.get(f"{prefix}Price"), q.get(f"{prefix}ChangePercent")
+    if not price or pct is None:
+        return {}
+    return {"ext_session": session, "ext_price": float(price), "ext_change_percent": float(pct)}
+
+
 class PriceService:
     """주가 조회 서비스"""
 
@@ -189,7 +202,8 @@ class PriceService:
             prev = q.get("regularMarketPreviousClose")
             prev = float(prev) if prev else None
             self.cache[sym] = {"price": float(price), "previous_close": prev, "as_of": now, "timestamp": now}
-            results[sym] = {"ticker": sym, "price_usd": float(price), "previous_close": prev, "as_of": now, "cached": False}
+            results[sym] = {"ticker": sym, "price_usd": float(price), "previous_close": prev, "as_of": now, "cached": False,
+                            **_extended_session(q)}
         logger.debug("[YFINANCE] batch quote %d/%d", len(results), len(tickers))
         self.batch_error = None if results else "응답에 유효한 시세가 없음"
         return results

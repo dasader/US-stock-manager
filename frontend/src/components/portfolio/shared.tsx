@@ -14,7 +14,7 @@ export type ChartRange = '1W' | '1M' | '3M' | '1Y' | 'ALL';
 export type SortField =
   | 'ticker' | 'shares' | 'avg_cost_usd' | 'market_price_usd'
   | 'market_value_usd' | 'weight' | 'unrealized_pl_usd'
-  | 'unrealized_pl_percent' | 'day_change_pl_usd' | 'holding_days';
+  | 'unrealized_pl_percent' | 'day_change_pl_usd' | 'day_change_pl_percent';
 export type SortDirection = 'asc' | 'desc';
 
 export interface LoadingStatus {
