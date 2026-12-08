@@ -16,14 +16,14 @@ from app.services.background_price_service import background_price_service  # no
 
 
 @patch("app.services.background_price_service.is_krx_open", return_value=True)
-@patch("app.services.background_price_service.is_us_open", return_value=False)
+@patch("app.services.background_price_service.is_us_extended", return_value=False)
 def test_interval_krx_open_us_closed(mock_us, mock_krx):
     assert background_price_service._interval_for("005930") == background_price_service.open_interval
     assert background_price_service._interval_for("AAPL") == 3600
 
 
 @patch("app.services.background_price_service.is_krx_open", return_value=False)
-@patch("app.services.background_price_service.is_us_open", return_value=True)
+@patch("app.services.background_price_service.is_us_extended", return_value=True)
 def test_interval_us_open_krx_closed(mock_us, mock_krx):
     assert background_price_service._interval_for("005930") == 3600
     assert background_price_service._interval_for("AAPL") == background_price_service.open_interval
@@ -45,7 +45,7 @@ def test_should_update_recent_blocked():
 def test_interval_backs_off_when_batch_quote_fails(monkeypatch):
     """일괄 quote 실패 중엔 US 갱신 간격이 fallback_interval 이상으로 늘어난다."""
     from app.services import background_price_service as mod
-    monkeypatch.setattr(mod, "is_us_open", lambda: True)
+    monkeypatch.setattr(mod, "is_us_extended", lambda: True)
     monkeypatch.setattr(mod.price_service, "batch_error", "HTTPError")
     svc = mod.background_price_service
     assert svc._interval_for("AAPL") == svc.fallback_interval

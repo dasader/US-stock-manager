@@ -135,6 +135,13 @@ export default function HoldingsSection({
                           {formatPercent(p.unrealized_pl_percent)}
                         </span>
                       </div>
+                      <div>
+                        <span className="block">전일대비</span>
+                        <span className={cn('font-numeric', plClass(p.day_change_pl_percent))}>
+                          {p.day_change_pl_percent != null ? formatPercent(p.day_change_pl_percent) : '-'}
+                        </span>
+                        <ExtSession p={p} />
+                      </div>
                     </div>
                   </div>
                 );
@@ -158,7 +165,7 @@ export default function HoldingsSection({
                     <SortHeader field="unrealized_pl_usd" sortField={sortField} onSort={onSort}>미실현 손익</SortHeader>
                     <SortHeader field="unrealized_pl_percent" sortField={sortField} onSort={onSort}>수익률</SortHeader>
                     <SortHeader field="day_change_pl_usd" sortField={sortField} onSort={onSort}>일간변동</SortHeader>
-                    <SortHeader field="holding_days" sortField={sortField} onSort={onSort}>보유일</SortHeader>
+                    <SortHeader field="day_change_pl_percent" sortField={sortField} onSort={onSort}>전일대비</SortHeader>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -198,7 +205,10 @@ export default function HoldingsSection({
                         <TableCell className={cn('font-numeric text-right', plClass(dayDisp), plBg(dayDisp))}>
                           {formatCurrency(dayDisp, displayCurrency)}
                         </TableCell>
-                        <TableCell className="font-numeric text-right">{p.holding_days ?? '-'}</TableCell>
+                        <TableCell className={cn('font-numeric text-right', plClass(p.day_change_pl_percent))}>
+                          {p.day_change_pl_percent != null ? formatPercent(p.day_change_pl_percent) : '-'}
+                          <ExtSession p={p} />
+                        </TableCell>
                       </TableRow>
                     );
                   })}
@@ -220,7 +230,9 @@ export default function HoldingsSection({
                       <TableCell className={cn('font-numeric text-right', plClass(totals.dayChange))}>
                         {formatCurrency(totals.dayChange, displayCurrency)}
                       </TableCell>
-                      <TableCell />
+                      <TableCell className={cn('font-numeric text-right', plClass(totals.dayChange))}>
+                        {totals.marketValue - totals.dayChange > 0 ? formatPercent((totals.dayChange / (totals.marketValue - totals.dayChange)) * 100) : '-'}
+                      </TableCell>
                     </TableRow>
                   )}
                   {sortedPositions.length === 0 && (
@@ -237,5 +249,18 @@ export default function HoldingsSection({
         </CardContent>
       </Card>
     </section>
+  );
+}
+
+/** 프리/애프터마켓 시세: 직전 정규장 종가 대비 등락률을 작게 덧붙인다. */
+function ExtSession({ p }: { p: Position }) {
+  if (!p.ext_session || p.ext_change_percent == null) return null;
+  return (
+    <span
+      className={cn('block text-[10px] leading-tight', plClass(p.ext_change_percent))}
+      title={`${p.ext_session === 'PRE' ? '프리마켓' : '애프터마켓'} ${p.ext_price ?? ''} (정규장 종가 대비)`}
+    >
+      {p.ext_session === 'PRE' ? '프리' : '애프터'} {formatPercent(p.ext_change_percent)}
+    </span>
   );
 }

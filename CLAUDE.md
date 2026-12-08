@@ -74,7 +74,7 @@ core/exceptions.py
 - `services/price_service.py` / `price_aggregator.py` — yfinance 기반 가격 조회 및 집계
 - `services/fx_service.py` — USD→KRW 환율 변환
 - `services/stock_info_service.py` — 섹터/산업군 분류 (yfinance 기반)
-- `services/scheduler_service.py` — APScheduler로 일별 스냅샷 생성
+- `services/scheduler_service.py` — APScheduler: 일별 스냅샷(06:00 KST 화~토) + USD 계정 배당 자동 가져오기(매일 07:00 KST)
 - `services/background_price_service.py` — 비동기 가격 업데이트
 
 **API 라우터 (모두 `/api/` prefix):** `accounts`, `trades`, `positions`, `prices`, `fx`, `dashboard`, `cash`, `dividends`, `analysis`, `backup`, `snapshots`, `splits`, `simulation`
@@ -129,6 +129,8 @@ TZ=Asia/Seoul
   실제 통화 판별은 항상 `accounts.base_currency`를 참조할 것.
 - **포지션 계산**: DB에 직접 저장하지 않고 항상 PositionEngine으로 동적 계산
 - **가격 캐시**: 메모리 캐시(`price_service`, 5분) + 백그라운드 워커(장중 60초, US는 Yahoo v7 quote 일괄 1회). `PriceCache` 테이블은 현재 쓰지 않음
+- **배당 자동 가져오기**: 매일 07:00 KST, USD 계정만. 중복은 날짜+세후금액으로 판정하므로
+  자동 가져온 배당을 삭제해도 다음 날 다시 들어온다 (삭제 유지가 필요하면 삭제 기록 추가 필요)
 - **API 엔드포인트**: trailing slash 필수 (`/api/trades/` O, `/api/trades` X)
 - **Docker 볼륨**: `./data` → `/data` (SQLite DB 영속화)
 

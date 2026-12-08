@@ -11,7 +11,7 @@ from .. import crud
 from .position_engine import PositionEngine
 from .price_service import price_service
 from .market_resolver import resolve_market
-from .market_hours import is_krx_open, is_us_open
+from .market_hours import is_krx_open, is_us_extended
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,8 @@ class BackgroundPriceService:
         market = resolve_market(ticker)
         if market == "KRX":
             return self.open_interval if is_krx_open() else self.closed_interval
-        interval = self.open_interval if is_us_open() else self.closed_interval
+        # 장외 시세도 같은 일괄 요청에 실려 오므로 프리~애프터 전체를 개장 주기로 갱신
+        interval = self.open_interval if is_us_extended() else self.closed_interval
         # 일괄 quote 실패 중엔 종목별 개별 요청이 나가므로 간격을 늘려 rate limit을 피한다.
         # 다음 갱신 때 일괄 조회를 먼저 다시 시도하므로 복구되면 자동으로 원래 간격으로 돌아온다.
         if price_service.batch_error:

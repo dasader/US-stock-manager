@@ -54,6 +54,16 @@ class SnapshotScheduler:
                 replace_existing=True
             )
             
+            # 배당 자동 가져오기: 매일 07:00 KST (스냅샷 이후, 미국 장 마감 후)
+            self.scheduler.add_job(
+                func=import_dividends_job,
+                trigger=CronTrigger(hour=7, minute=0, timezone=ZoneInfo('Asia/Seoul')),
+                id='daily_dividend_import',
+                name='Daily Dividend Import',
+                replace_existing=True,
+                misfire_grace_time=6 * 3600,  # 컨테이너가 07시에 꺼져 있었어도 6시간 안에 뜨면 실행
+            )
+
             self.scheduler.start()
             self.is_running = True
             
@@ -170,6 +180,35 @@ def create_daily_snapshot_job() -> dict:
     finally:
         if db:
             db.close()
+
+
+def import_dividends_job() -> None:
+    """활성 USD 계정 전체의 올해 배당을 yfinance에서 가져온다 (중복은 건너뜀).
+    KRW 계정은 yfinance 배당/세율(미국 15%) 기준이 맞지 않아 제외.
+
+    ponytail: 중복 판정은 (계정, 티커, 날짜, 세후금액) 일치뿐이라 자동 가져온 배당을 삭제해도
+    다음 실행 때 다시 들어온다. 의도적 삭제가 필요해지면 삭제 기록(tombstone)을 남겨 건너뛰게 할 것."""
+    from ..database import SessionLocal
+    from .. import crud, schemas
+    from ..api.dividends import import_dividends_by_year
+
+    year = date.today().year
+    db = SessionLocal()
+    try:
+        for account in crud.get_accounts(db, is_active=True):
+            if account.base_currency != "USD":
+                continue
+            try:
+                res = import_dividends_by_year(
+                    schemas.DividendYearImportRequest(account_id=account.id, year=year), db
+                )
+                s = res.summary
+                logger.info(f"[배당 자동] {account.name}: 신규 {s['imported_count']}, 중복 {s['skipped_count']}, 오류 {s['error_count']}")
+            except Exception as e:
+                db.rollback()
+                logger.error(f"[배당 자동] {account.name} 실패: {e}", exc_info=True)
+    finally:
+        db.close()
 
 
 # 전역 스케줄러 인스턴스

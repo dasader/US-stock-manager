@@ -212,6 +212,8 @@ class PriceAggregator:
                 # 전일 종가 추가 (yfinance 제공)
                 if 'previous_close' in price_info and price_info['previous_close'] is not None:
                     position['previous_close_price'] = price_info['previous_close']
+                for k in ('ext_session', 'ext_price', 'ext_change_percent'):
+                    position[k] = price_info.get(k)
             else:
                 # 명시적으로 None 설정
                 position['market_price_usd'] = None
